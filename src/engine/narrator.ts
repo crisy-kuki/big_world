@@ -1,0 +1,86 @@
+import type { SceneAction } from '@/types/scene';
+import type { ResolvedRoll, WorldSave } from '@/types/world';
+import { SEASON_LABELS } from './constants';
+
+export interface SceneBundleContext {
+  save: WorldSave;
+  locationName: string;
+  locationDescription: string;
+  presentNpcNames: string[];
+  activeQuestHeading?: string;
+  activeQuestDescription?: string;
+  lastResolvedRoll?: ResolvedRoll;
+  actions: SceneAction[];
+}
+
+export interface SceneNarrationBundle {
+  heading: string;
+  narration: string;
+  actions: SceneAction[];
+}
+
+/**
+ * Single-call-per-scene narration seam.
+ * Phase 1 uses deterministic TemplateNarrator; Phase 2 plugs in an AI adapter here
+ * that polishes narration + options in one batched request with automatic fallback.
+ */
+export interface NarratorPort {
+  renderSceneBundle(ctx: SceneBundleContext): SceneNarrationBundle;
+}
+
+export class TemplateNarrator implements NarratorPort {
+  renderSceneBundle(ctx: SceneBundleContext): SceneNarrationBundle {
+    const { save } = ctx;
+    const pc = save.characters[save.activeCharacterId];
+    const seasonLabel = SEASON_LABELS[save.season];
+
+    if (save.phase === 'combat' && save.combatState) {
+      const c = save.combatState;
+      return {
+        heading: `交锋 · ${c.enemyName}（第 ${c.round} 合）`,
+        narration: `${c.contextLabel}。对手「${c.enemyName}」气力尚余 ${c.enemyHp}/${c.enemyMaxHp}，情势紧迫，择机应对。`,
+        actions: ctx.actions,
+      };
+    }
+
+    if (save.phase === 'aftermath' && save.aftermathState) {
+      const af = save.aftermathState;
+      return {
+        heading: `故人后事 · ${af.deceasedName}`,
+        narration: `你立于${ctx.locationName}，眼前正是刚刚逝去的「${af.deceasedName}」。如何处置后事、是否拾取遗物或接下其未竟之托，皆由你一念而决。`,
+        actions: ctx.actions,
+      };
+    }
+
+    if (save.phase === 'passing_years' && save.passingYearsState) {
+      return {
+        heading: `流年过隙 · ${save.year} 年${seasonLabel}`,
+        narration: save.passingYearsState.summaryLines.join('\n'),
+        actions: ctx.actions,
+      };
+    }
+
+    if (ctx.activeQuestHeading && ctx.activeQuestDescription) {
+      return {
+        heading: ctx.activeQuestHeading,
+        narration: ctx.activeQuestDescription,
+        actions: ctx.actions,
+      };
+    }
+
+    const npcLine =
+      ctx.presentNpcNames.length > 0
+        ? `近处可见 ${ctx.presentNpcNames.slice(0, 5).join('、')}${ctx.presentNpcNames.length > 5 ? ' 等人' : ''} 往来其间。`
+        : '四下颇为清寂，偶有行人匆匆掠过。';
+    const wishLine =
+      pc?.wish && !pc.wish.completed ? `\n心头牵挂：「${pc.wish.title}」——${pc.wish.description}` : '';
+
+    return {
+      heading: `${ctx.locationName} · ${save.year} 年${seasonLabel}`,
+      narration: `${ctx.locationDescription}${npcLine}${wishLine}`,
+      actions: ctx.actions,
+    };
+  }
+}
+
+export const defaultNarrator: NarratorPort = new TemplateNarrator();
