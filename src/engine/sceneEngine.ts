@@ -828,8 +828,10 @@ export function buildCurrentScene(
       const archetype = pack.questArchetypes.find((a) => a.id === activeQuest.archetypeId);
       const stage = archetype?.stages.find((s) => s.id === activeQuest.currentStageId);
       if (stage) {
+        const targetName =
+          save.map.locations.find((l) => l.id === activeQuest.targetLocationId)?.name ?? '目的地';
         activeQuestHeading = `委托 · ${activeQuest.title}（${stage.title}）`;
-        activeQuestDescription = stage.description;
+        activeQuestDescription = stage.description.replace(/\{target\}/g, targetName);
         for (const opt of stage.options) {
           actions.push({
             id: `q_${activeQuest.id}_${opt.id}`,

@@ -1,0 +1,526 @@
+[
+  {
+    "id": "ev_weather_cf_1",
+    "domain": "weather",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "赤地大旱",
+    "text": "入夏三月滴雨未落，田土龟裂如网，井底见泥，米价一夜翻倍，流民沿官道四散乞食。",
+    "factSummary": "郡中遭遇罕见大旱，粮价暴涨、流民四起。",
+    "effects": { "wealthDelta": -2, "moneyDelta": -30, "addFlag": "famine", "factTag": "famine" }
+  },
+  {
+    "id": "ev_weather_cf_2",
+    "domain": "weather",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "秋汛决堤",
+    "text": "连日暴雨冲垮老河堤，浊水漫过低洼农庄，屋舍仓廪尽淹，寒湿之气弥漫乡野。",
+    "factSummary": "秋汛决堤冲毁多处田舍，灾后民生凋敝。",
+    "effects": { "wealthDelta": -2, "hpDelta": -3, "moneyDelta": -25, "addFlag": "famine", "factTag": "flood" }
+  },
+  {
+    "id": "ev_weather_cf_3",
+    "domain": "weather",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "极寒冻雪",
+    "text": "未到冬至便降鹅毛暴雪，封山断路月余，柴炭断绝，不少老弱未能熬过这个寒冬。",
+    "factSummary": "早冬暴雪封路，薪炭奇缺，冻毙者众。",
+    "effects": { "wealthDelta": -1, "hpDelta": -3, "addScar": { "name": "旧年冻伤隐痛", "maxHpPenalty": 2 }, "addFlag": "famine" }
+  },
+  {
+    "id": "ev_weather_f_1",
+    "domain": "weather",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "倒春寒霜",
+    "text": "清明前后忽降严霜，初发秧苗与桑叶冻伤大半，家中只得紧衣缩食度日。",
+    "factSummary": "倒春寒伤及春苗，各户收成减半。",
+    "effects": { "wealthDelta": -1, "moneyDelta": -15 }
+  },
+  {
+    "id": "ev_weather_f_2",
+    "domain": "weather",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "连阴苦雨",
+    "text": "梅雨淅沥整月不停，官道泥泞难行，晒在院里的谷物霉了一角，生计颇受掣肘。",
+    "factSummary": "连绵阴雨致商路受阻、余粮受潮。",
+    "effects": { "wealthDelta": -1, "hpDelta": -1 }
+  },
+  {
+    "id": "ev_weather_f_3",
+    "domain": "weather",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "蝗影过境",
+    "text": "午后天色骤暗，一小股飞蝗掠过北坡麦田，乡人敲锣驱赶半日仍损失了三成青苗。",
+    "factSummary": "飞蝗过境啃食麦田，乡里人心惶惶。",
+    "effects": { "wealthDelta": -1, "moneyDelta": -10, "addFlag": "famine" }
+  },
+  {
+    "id": "ev_weather_s_1",
+    "domain": "weather",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "风调雨顺",
+    "text": "春雨应时、秋阳正好，稻穗沉甸甸压弯田埂，集市上米面菜蔬皆是平价。",
+    "factSummary": "今年风调雨顺，粮价平稳。",
+    "effects": { "moneyDelta": 15 }
+  },
+  {
+    "id": "ev_weather_s_2",
+    "domain": "weather",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "暖冬少疫",
+    "text": "入冬虽冷却少见暴风雪，炭火省下不少，街坊老小俱安然度岁。",
+    "factSummary": "暖冬平顺，乡里少有寒疾。",
+    "effects": { "hpDelta": 2 }
+  },
+  {
+    "id": "ev_weather_s_3",
+    "domain": "weather",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "河道通畅",
+    "text": "今岁水位平缓，渡口帆影穿梭，沿河集镇脚力与货郎都有活可干。",
+    "factSummary": "河运畅通，沿途商贸颇有起色。",
+    "effects": { "moneyDelta": 20 }
+  },
+  {
+    "id": "ev_weather_cs_1",
+    "domain": "weather",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "大熟丰年",
+    "text": "十年难遇的大丰之年，谷仓堆满、商旅盈门，家中添置了新器物，连邻里也多了几分笑脸。",
+    "factSummary": "郡中喜迎大熟丰年，仓廪充实。",
+    "effects": { "wealthDelta": 1, "moneyDelta": 45, "hpDelta": 2, "addFlag": "good_harvest" }
+  },
+  {
+    "id": "ev_weather_cs_2",
+    "domain": "weather",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "瑞雪兆丰",
+    "text": "冬日瑞雪厚覆盖麦田，冻死越冬虫卵；来年开春草木茂盛，你跟着采挖山货颇有进账。",
+    "factSummary": "瑞雪压冬，开春山货丰茂。",
+    "effects": { "wealthDelta": 1, "moneyDelta": 35, "grantSkill": "survival" }
+  },
+  {
+    "id": "ev_weather_cs_3",
+    "domain": "weather",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "清风嘉时",
+    "text": "整岁晴雨合宜，远乡商队络绎而至，你借机学会不少行商议价的门道。",
+    "factSummary": "岁时和畅，远方商队云集本郡。",
+    "effects": { "wealthDelta": 1, "moneyDelta": 30, "grantSkill": "trade" }
+  },
+
+  {
+    "id": "ev_war_cf_1",
+    "domain": "war",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "官兵抓丁",
+    "text": "铁甲马蹄骤然踏破宁静，征兵差役挨户点名，家中亲长被强行拉去充军筑垒，音讯从此难通。",
+    "factSummary": "官府强征壮丁，数户人家骨肉分离。",
+    "effects": { "wealthDelta": -2, "moneyDelta": -25, "addFlag": "war_conscription", "factTag": "war" }
+  },
+  {
+    "id": "ev_war_cf_2",
+    "domain": "war",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "溃兵掠村",
+    "text": "前线败退的散兵夜闯乡里，火把照亮半边天，粮食牲口被劫掠一空，混乱中你额角撞出血口。",
+    "factSummary": "溃兵过境劫掠，乡野一片狼藉。",
+    "effects": { "wealthDelta": -2, "hpDelta": -4, "moneyDelta": -35, "addFlag": "war_conscription", "spawnCombat": { "enemyName": "落单溃兵", "enemyHp": 11, "enemyAttack": 3, "enemyDefense": 12 } }
+  },
+  {
+    "id": "ev_war_cf_3",
+    "domain": "war",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "苛捐重役",
+    "text": "军饷告急，官署连颁三道加派令，交不出银钱便押人抵役，市集店铺关了大半。",
+    "factSummary": "军饷加派繁重，市井萧条。",
+    "effects": { "wealthDelta": -1, "moneyDelta": -40, "addFlag": "war_conscription" }
+  },
+  {
+    "id": "ev_war_f_1",
+    "domain": "war",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "关卡盘剥",
+    "text": "各处路口增设木栅盘查路引，守卡兵丁借机勒索茶钱，商旅怨声载道。",
+    "factSummary": "各路关卡盘查日紧，过路费暴涨。",
+    "effects": { "wealthDelta": -1, "moneyDelta": -20 }
+  },
+  {
+    "id": "ev_war_f_2",
+    "domain": "war",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "草莽截道",
+    "text": "听说荒林里聚起一伙饥民落草为寇，近日已有两支货队吃了暗亏。",
+    "factSummary": "荒道盗匪渐多，行商不敢独行。",
+    "effects": { "addFlag": "bandit_threat", "spawnCombat": { "enemyName": "劫道山匪", "enemyHp": 10, "enemyAttack": 2, "enemyDefense": 11 } }
+  },
+  {
+    "id": "ev_war_f_3",
+    "domain": "war",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "谣言惊市",
+    "text": "不知谁传出敌军将至的假消息，城门一度紧闭，众人抢购盐米，白白多花了一笔冤枉钱。",
+    "factSummary": "边报谣言惊动市井，盐米一时紧俏。",
+    "effects": { "moneyDelta": -15 }
+  },
+  {
+    "id": "ev_war_s_1",
+    "domain": "war",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "边烽暂息",
+    "text": "两方主将互递议和书，征夫徭役暂缓半载，乡间终于能喘上一口气。",
+    "factSummary": "边事暂缓，徭役减轻。",
+    "effects": { "reputationDelta": 3 }
+  },
+  {
+    "id": "ev_war_s_2",
+    "domain": "war",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "巡检清道",
+    "text": "州衙派兵清剿了一股盘踞山道的毛贼，商路重开，集市也热闹起来。",
+    "factSummary": "官兵清剿山匪，官道重归安宁。",
+    "effects": { "moneyDelta": 15 }
+  },
+  {
+    "id": "ev_war_s_3",
+    "domain": "war",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "老卒授艺",
+    "text": "一名退伍老卒在巷口摆摊补鞋，闲来教了你几手防身架势与辨听马蹄的诀窍。",
+    "factSummary": "退伍老卒落户乡间，偶授防身技击。",
+    "effects": { "grantSkill": "combat" }
+  },
+  {
+    "id": "ev_war_cs_1",
+    "domain": "war",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "减赋安民",
+    "text": "新任知州查办贪墨、减免今岁丁税，百姓奔走相告，市面气象一新。",
+    "factSummary": "新官整饬吏治、减免丁赋，民心大安。",
+    "effects": { "wealthDelta": 1, "moneyDelta": 40, "reputationDelta": 5 }
+  },
+  {
+    "id": "ev_war_cs_2",
+    "domain": "war",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "义助行商",
+    "text": "你在官道乱象中替一支商队报信避祸，掌柜感念在心，厚礼相谢并到处称赞你的见识。",
+    "factSummary": "有义士报信保全商队，美名传于集镇。",
+    "effects": { "moneyDelta": 50, "reputationDelta": 10, "grantSkill": "perception" }
+  },
+  {
+    "id": "ev_war_cs_3",
+    "domain": "war",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "乱世得机",
+    "text": "你趁南北货道重开帮着转运急缺药材，不仅赚下一笔厚利，还结识了几位可靠行客。",
+    "factSummary": "南北货路重开，急药转运获利颇丰。",
+    "effects": { "wealthDelta": 1, "moneyDelta": 45, "grantSkill": "persuasion" }
+  },
+
+  {
+    "id": "ev_wildlife_cf_1",
+    "domain": "wildlife",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "恶狼入村",
+    "text": "深冬山中绝食，数头饿狼夜翻篱笆扑咬牲畜，你惊慌躲避时被利爪划伤肩背。",
+    "factSummary": "饿狼夜间闯入村舍伤人噬畜。",
+    "effects": { "hpDelta": -4, "addScar": { "name": "狼爪旧疤", "maxHpPenalty": 2 }, "spawnCombat": { "enemyName": "饥饿灰狼", "enemyHp": 10, "enemyAttack": 3, "enemyDefense": 11 } }
+  },
+  {
+    "id": "ev_wildlife_cf_2",
+    "domain": "wildlife",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "野猪冲田",
+    "text": "一头獠牙硕大的黑野猪窜出松林，拱毁大片庄稼，还把阻拦的乡人顶翻在地。",
+    "factSummary": "凶悍野猪下山毁田伤人。",
+    "effects": { "wealthDelta": -1, "hpDelta": -4, "spawnCombat": { "enemyName": "发狂黑野猪", "enemyHp": 12, "enemyAttack": 3, "enemyDefense": 11 } }
+  },
+  {
+    "id": "ev_wildlife_cf_3",
+    "domain": "wildlife",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "草丛毒蛇",
+    "text": "拾柴时误踩青斑毒蛇，脚踝肿胀发黑，好不容易寻来草药敷上，元气仍大损。",
+    "factSummary": "山野毒蛇伤人，幸得草药挽回性命。",
+    "effects": { "hpDelta": -5, "moneyDelta": -20 }
+  },
+  {
+    "id": "ev_wildlife_f_1",
+    "domain": "wildlife",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "鼠患蛀仓",
+    "text": "夜里仓房窸窣作响，成群田鼠啃穿粮袋，大半口粮混进泥灰难以下咽。",
+    "factSummary": "乡里闹鼠患，不少人家存粮受损。",
+    "effects": { "wealthDelta": -1, "moneyDelta": -15 }
+  },
+  {
+    "id": "ev_wildlife_f_2",
+    "domain": "wildlife",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "野犬拦路",
+    "text": "荒坡上几条无主恶犬狂吠扑来，你挥棒驱赶才脱身，衣袖被撕开大口，小腿添了淤青。",
+    "factSummary": "荒道野犬成群，行人屡遭惊扰。",
+    "effects": { "hpDelta": -2, "spawnCombat": { "enemyName": "荒坡恶犬", "enemyHp": 8, "enemyAttack": 2, "enemyDefense": 10 } }
+  },
+  {
+    "id": "ev_wildlife_f_3",
+    "domain": "wildlife",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "蜂群蛰伤",
+    "text": "林间惊动了碗口大的马蜂窝，狼狈奔逃半里，脸颊手臂肿了好几日。",
+    "factSummary": "山林蜂群伤人，过路者多绕行。",
+    "effects": { "hpDelta": -2 }
+  },
+  {
+    "id": "ev_wildlife_s_1",
+    "domain": "wildlife",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "山涧渔获",
+    "text": "溪水清浅鱼群肥美，你编网下笼收获颇丰，拿去镇集换回一吊铜钱。",
+    "factSummary": "今春河溪鱼汛颇旺。",
+    "effects": { "moneyDelta": 20 }
+  },
+  {
+    "id": "ev_wildlife_s_2",
+    "domain": "wildlife",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "林间识药",
+    "text": "你在山崖背阴处认出几株野生黄精与止血草，采回晒干备着，长进了不少草木见识。",
+    "factSummary": "山野药草丰茂，采药人颇有所获。",
+    "effects": { "grantSkill": "medicine" }
+  },
+  {
+    "id": "ev_wildlife_s_3",
+    "domain": "wildlife",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "巧避兽迹",
+    "text": "凭着泥地里新鲜爪印提前绕开兽群巢穴，安然穿林而过，脚步也愈发轻敏。",
+    "factSummary": "行路人识破兽迹，未生祸端。",
+    "effects": { "grantSkill": "stealth" }
+  },
+  {
+    "id": "ev_wildlife_cs_1",
+    "domain": "wildlife",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "偶得珍参",
+    "text": "在老松根下偶然掘出一株品相极佳的野山参，药铺掌柜爽快出高价收下。",
+    "factSummary": "有人在黑松林掘得上品野参，一时传遍集镇。",
+    "effects": { "wealthDelta": 1, "moneyDelta": 55, "reputationDelta": 5 }
+  },
+  {
+    "id": "ev_wildlife_cs_2",
+    "domain": "wildlife",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "猎获锦狐",
+    "text": "你在雪地设下巧套，竟套住一头毛色光洁的赤狐，皮毛换得厚利，连老猎户也赞你手巧。",
+    "factSummary": "冬日山野猎获珍皮，猎户圈中交口称赞。",
+    "effects": { "moneyDelta": 45, "grantSkill": "survival", "attrDelta": { "agility": 1 } }
+  },
+  {
+    "id": "ev_wildlife_cs_3",
+    "domain": "wildlife",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "寻得野蜂石蜜",
+    "text": "顺着蜂群踪迹在岩缝里割下一大块晶莹石蜜，既滋补身骨又卖出好价钱。",
+    "factSummary": "山崖寻得上品石蜜，市集抢手。",
+    "effects": { "hpDelta": 3, "moneyDelta": 35 }
+  },
+
+  {
+    "id": "ev_health_cf_1",
+    "domain": "health",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "时疫染身",
+    "text": "夏末水井发浑，乡里起了热病，你高烧昏沉七日方才退热，从此每逢阴雨便咳喘不止。",
+    "factSummary": "夏末时疫流行，不少人落下病根。",
+    "effects": { "hpDelta": -4, "moneyDelta": -20, "addScar": { "name": "阴雨咳喘旧疾", "maxHpPenalty": 2 }, "addFlag": "plague_scare" }
+  },
+  {
+    "id": "ev_health_cf_2",
+    "domain": "health",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "坠坡折骨",
+    "text": "雨后石阶湿滑，你一脚踩空滚下土坡，虽请接骨郎中正了骨，左肩却落下了隐痛。",
+    "factSummary": "雨滑跌伤筋骨，调养许久方愈。",
+    "effects": { "hpDelta": -4, "moneyDelta": -15, "addScar": { "name": "左肩旧伤", "maxHpPenalty": 2 } }
+  },
+  {
+    "id": "ev_health_cf_3",
+    "domain": "health",
+    "tier": "crit_failure",
+    "phases": ["infancy", "adult"],
+    "title": "寒邪入腑",
+    "text": "冬夜衣单受了重寒，卧床月余才勉强下地，身子骨比旁人单薄了些。",
+    "factSummary": "冬寒侵体，元气耗损颇重。",
+    "effects": { "hpDelta": -3, "addScar": { "name": "体虚畏寒病根", "maxHpPenalty": 2 } }
+  },
+  {
+    "id": "ev_health_f_1",
+    "domain": "health",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "风寒缠绵",
+    "text": "换季时染了风寒，喝了三副苦药才见轻，破费了些抓药钱。",
+    "factSummary": "换季风寒盛行，医馆煎药不断。",
+    "effects": { "hpDelta": -2, "moneyDelta": -15 }
+  },
+  {
+    "id": "ev_health_f_2",
+    "domain": "health",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "劳损扭腰",
+    "text": "扛重物时使猛了劲扭伤腰背，休养了十来天才敢重新干活。",
+    "factSummary": "劳作过猛扭伤筋骨。",
+    "effects": { "hpDelta": -2 }
+  },
+  {
+    "id": "ev_health_f_3",
+    "domain": "health",
+    "tier": "failure",
+    "phases": ["infancy", "adult"],
+    "title": "水土不服",
+    "text": "吃了不洁的井水瓜果，上吐下泻折腾了两日，脸色蜡黄。",
+    "factSummary": "井水浑浊，乡人多有腹疾。",
+    "effects": { "hpDelta": -2, "moneyDelta": -10 }
+  },
+  {
+    "id": "ev_health_s_1",
+    "domain": "health",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "筋骨渐壮",
+    "text": "日出而作、饮食规律，你不知不觉抽条长个，气力比同龄人足了一截。",
+    "factSummary": "起居有常，体魄渐健。",
+    "effects": { "hpDelta": 2 }
+  },
+  {
+    "id": "ev_health_s_2",
+    "domain": "health",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "老医指点",
+    "text": "回春医馆的老郎中见你机灵，顺口教了你辨识风寒暑湿与包扎外伤的土方。",
+    "factSummary": "医馆老郎中热心授人救急草方。",
+    "effects": { "grantSkill": "medicine", "hpDelta": 2 }
+  },
+  {
+    "id": "ev_health_s_3",
+    "domain": "health",
+    "tier": "success",
+    "phases": ["infancy", "adult"],
+    "title": "百病不侵",
+    "text": "邻里不少人轮番伤风，唯独你精神头十足，还帮着照看了几户人家。",
+    "factSummary": "疫气未侵，热心照拂乡邻。",
+    "effects": { "reputationDelta": 4, "hpDelta": 2 }
+  },
+  {
+    "id": "ev_health_cs_1",
+    "domain": "health",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "脱胎换骨",
+    "text": "常年打水劈柴、翻山越岭，练出一副铁打的身板，步履如风、气血充沛。",
+    "factSummary": "勤苦磨砺，筋骨远胜常人。",
+    "effects": { "attrDelta": { "physique": 1 }, "hpDelta": 4 }
+  },
+  {
+    "id": "ev_health_cs_2",
+    "domain": "health",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "耳聪目明",
+    "text": "自幼神思清明，百步之外能辨鸟雀动静，记性更是惊人。",
+    "factSummary": "聪慧过人，耳目极灵。",
+    "effects": { "attrDelta": { "mind": 1 }, "grantSkill": "perception" }
+  },
+  {
+    "id": "ev_health_cs_3",
+    "domain": "health",
+    "tier": "crit_success",
+    "phases": ["infancy", "adult"],
+    "title": "药膳滋补",
+    "text": "遇上行脚老道留下一包平补药材，煎服之后旧疲尽消，精神倍增。",
+    "factSummary": "得行脚医者赠药，体气大旺。",
+    "effects": { "hpDelta": 5, "addItem": { "name": "固本药丸", "category": "medicine", "value": 35, "description": "甘苦清香的丸药，应急颇效。" } }
+  },
+
+  {
+    "id": "ev_reinc_1",
+    "domain": "war",
+    "tier": "success",
+    "phases": ["reincarnation"],
+    "title": "茶棚听前尘",
+    "text": "茶棚说书人正讲着数年前某位故人在本郡留下的轶事，幼小的你听得入了神，心中竟涌起莫名熟悉感。",
+    "factSummary": "坊间仍流传着前世故人的旧闻。",
+    "effects": { "reputationDelta": 4, "grantSkill": "lore" }
+  },
+  {
+    "id": "ev_reinc_2",
+    "domain": "weather",
+    "tier": "success",
+    "phases": ["reincarnation"],
+    "title": "路过无名旧坟",
+    "text": "清明随大人扫墓途中，路过一座草木葱郁的旧坟，大人低声说那位故人昔年也曾在此地行走。",
+    "factSummary": "清明扫墓时路过前世旧坟。",
+    "effects": { "attrDelta": { "mind": 1 } }
+  },
+  {
+    "id": "ev_reinc_3",
+    "domain": "health",
+    "tier": "crit_success",
+    "phases": ["reincarnation"],
+    "title": "似曾相识的旧路",
+    "text": "你仿佛天生识得郡中街巷与山野岔道，连邻里故老都打趣说你像个活过一辈子的老江湖。",
+    "factSummary": "幼童熟稔本地风土，邻里啧啧称奇。",
+    "effects": { "grantSkill": "survival", "reputationDelta": 5 }
+  },
+  {
+    "id": "ev_reinc_4",
+    "domain": "wildlife",
+    "tier": "failure",
+    "phases": ["reincarnation"],
+    "title": "荒冢惊鸦",
+    "text": "随玩伴闯进旧坟林，惊起满树寒鸦，虽吓了一跳，却让你早早见惯了人世无常。",
+    "factSummary": "荒冢惊鸦，少年早悟世事无常。",
+    "effects": { "hpDelta": -1, "grantSkill": "perception" }
+  }
+]

@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue';
-import { createFixtureEraPack } from '@/data/ancient/fixture';
+import { loadAncientEraPack } from '@/data/ancient';
 import { dispatchGameCommand } from '@/engine/gameController';
 import { spawnNewborn } from '@/engine/infancy';
 import { buildCurrentScene } from '@/engine/sceneEngine';
@@ -9,7 +9,7 @@ import type { EraPack, WorldCreationConfig } from '@/types/era';
 import type { GameCommand } from '@/types/scene';
 import type { WorldDomain, WorldSave } from '@/types/world';
 
-const eraPack = ref<EraPack>(createFixtureEraPack());
+const eraPack = ref<EraPack>(loadAncientEraPack());
 const currentSlotId = ref<string>('slot_1');
 const worldSave = ref<WorldSave | null>(null);
 const slots = ref<SaveSlotMeta[]>([]);
