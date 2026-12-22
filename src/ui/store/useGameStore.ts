@@ -1,9 +1,12 @@
 import { computed, ref } from 'vue';
 import { createFixtureEraPack } from '@/data/ancient/fixture';
-import { chooseInfancyDomain, commitInfancyRoll, skipInfancy, spawnNewborn } from '@/engine/infancy';
+import { dispatchGameCommand } from '@/engine/gameController';
+import { spawnNewborn } from '@/engine/infancy';
+import { buildCurrentScene } from '@/engine/sceneEngine';
 import { createWorld } from '@/engine/worldGen';
 import { saveRepository, type SaveSlotMeta } from '@/storage/saveRepository';
 import type { EraPack, WorldCreationConfig } from '@/types/era';
+import type { GameCommand } from '@/types/scene';
 import type { WorldDomain, WorldSave } from '@/types/world';
 
 const eraPack = ref<EraPack>(createFixtureEraPack());
@@ -19,6 +22,11 @@ export function useGameStore() {
     return worldSave.value.characters[worldSave.value.activeCharacterId] ?? null;
   });
 
+  const currentScene = computed(() => {
+    if (!worldSave.value || !activeCharacter.value) return null;
+    return buildCurrentScene(worldSave.value, eraPack.value);
+  });
+
   async function refreshSlots() {
     slots.value = await saveRepository.listSlots();
   }
@@ -27,6 +35,17 @@ export function useGameStore() {
     worldSave.value = save;
     await saveRepository.saveSlot(currentSlotId.value, save);
     await refreshSlots();
+  }
+
+  async function dispatch(command: GameCommand) {
+    if (!worldSave.value) return;
+    errorMessage.value = null;
+    try {
+      const res = dispatchGameCommand(worldSave.value, command, eraPack.value);
+      await persist(res.save);
+    } catch (err) {
+      errorMessage.value = err instanceof Error ? err.message : String(err);
+    }
   }
 
   async function loadSlot(slotId: string) {
@@ -72,39 +91,17 @@ export function useGameStore() {
   }
 
   async function infancyChoose(domain: WorldDomain, choiceId?: string) {
-    if (!worldSave.value) return;
-    errorMessage.value = null;
-    try {
-      const next = chooseInfancyDomain(worldSave.value, domain, eraPack.value, choiceId);
-      await persist(next);
-    } catch (err) {
-      errorMessage.value = err instanceof Error ? err.message : String(err);
-    }
+    await dispatch({ type: 'INFANCY_CHOOSE_DOMAIN', domain, choiceId });
   }
 
   async function infancySkip() {
-    if (!worldSave.value) return;
-    errorMessage.value = null;
-    try {
-      const next = skipInfancy(worldSave.value, eraPack.value);
-      await persist(next);
-    } catch (err) {
-      errorMessage.value = err instanceof Error ? err.message : String(err);
-    }
+    await dispatch({ type: 'INFANCY_SKIP' });
   }
 
   async function resolveRoll(decision: 'accept' | 'reroll' | 'shift_tier') {
-    if (!worldSave.value || !worldSave.value.pendingRoll) return;
-    errorMessage.value = null;
-    try {
-      const roll = worldSave.value.pendingRoll;
-      if (roll.purpose === 'infancy') {
-        const res = commitInfancyRoll(worldSave.value, roll.rollId, decision, eraPack.value);
-        await persist(res.save);
-      }
-    } catch (err) {
-      errorMessage.value = err instanceof Error ? err.message : String(err);
-    }
+    const roll = worldSave.value?.pendingRoll;
+    if (!roll) return;
+    await dispatch({ type: 'RESOLVE_PENDING_ROLL', rollId: roll.rollId, decision });
   }
 
   function exportCurrentSave(): string | null {
@@ -129,6 +126,10 @@ export function useGameStore() {
     errorMessage.value = null;
   }
 
+  function clearError() {
+    errorMessage.value = null;
+  }
+
   function setEraPack(pack: EraPack) {
     eraPack.value = pack;
   }
@@ -138,11 +139,13 @@ export function useGameStore() {
     currentSlotId,
     worldSave,
     activeCharacter,
+    currentScene,
     slots,
     errorMessage,
     busy,
     refreshSlots,
     persist,
+    dispatch,
     loadSlot,
     deleteSlot,
     startNewWorld,
@@ -152,6 +155,7 @@ export function useGameStore() {
     exportCurrentSave,
     importSaveIntoSlot,
     exitToTitle,
+    clearError,
     setEraPack,
   };
 }
