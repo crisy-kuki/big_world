@@ -566,3 +566,22 @@ export function pickRandomAdultDomain(save: WorldSave): { domain: 'weather' | 'w
   const [domain, nextRng] = pickOne(save.rngState, ['weather', 'war', 'wildlife', 'health'] as const);
   return { domain, save: { ...save, rngState: nextRng } };
 }
+
+/**
+ * Dynamically derives the legal nextStageIds for the active stage of a quest directly
+ * from the archetype definition (plus staying on the current stage), ensuring free actions
+ * never invent invalid transitions or break the Phase 1 quest state machine.
+ */
+export function getLegalQuestExits(quest: ActiveQuest, pack: EraPack): string[] {
+  const archetype = pack.questArchetypes.find((a) => a.id === quest.archetypeId);
+  const stage = archetype?.stages.find((s) => s.id === quest.currentStageId);
+  if (!stage) return ['COMPLETE', 'FAIL'];
+
+  const exits = new Set<string>([stage.id]);
+  for (const opt of stage.options) {
+    for (const tier of ['crit_failure', 'failure', 'success', 'crit_success'] as const) {
+      exits.add(opt.outcomes[tier].nextStageId);
+    }
+  }
+  return Array.from(exits);
+}
