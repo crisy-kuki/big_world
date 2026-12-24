@@ -1,3 +1,4 @@
+import type { TranslatedFreeAction } from '@/types/ai';
 import type { Character, Condition } from '@/types/character';
 import type { EraPack } from '@/types/era';
 import type { SceneAction, SceneView } from '@/types/scene';
@@ -12,7 +13,7 @@ import { resolvePendingRoll, startSkillCheck } from './dice';
 import { allocateId, appendEventLog, appendNarrative } from './eventLog';
 import { defaultNarrator, type NarratorPort } from './narrator';
 import { nextFloat, nextInt } from './prng';
-import { generateQuestOffers, pickRandomAdultDomain } from './questEngine';
+import { generateQuestOffers, getLegalQuestExits, pickRandomAdultDomain } from './questEngine';
 import { evaluateStoryteller, recordStorytellerOutcome } from './storyteller';
 import { advanceDays, recordSkillExperience } from './timeAndSim';
 import { rollAdultWorldDice } from './worldDice';
@@ -455,13 +456,212 @@ export function talkToNpc(
   );
 }
 
+export function startTranslatedFreeAction(
+  save: WorldSave,
+  translated: TranslatedFreeAction,
+): WorldSave {
+  if (save.phase !== 'adult') {
+    throw new Error('仅可在成年阶段尝试自由行动。');
+  }
+  if (save.pendingRoll !== null) {
+    throw new Error('已有待确认的掷骰，请先处理。');
+  }
+  const pc = save.characters[save.activeCharacterId];
+  if (!pc) throw new Error('找不到当前角色。');
+
+  if (!translated.feasible) {
+    const reason = translated.rejectReason || '此举当下难以施行。';
+    let nextSave = appendNarrative(save, 'system', `【无法施行】你意欲「${translated.userText}」——${reason}`);
+    return appendEventLog(nextSave, {
+      type: 'free_action_rejected',
+      actorId: pc.id,
+      locationId: pc.locationId,
+      summary: `自由行动「${translated.userText}」未施行：${reason}`,
+    });
+  }
+
+  return startSkillCheck(save, {
+    purpose: 'adult_action',
+    label: `自由行动 · ${translated.label}`,
+    actorId: pc.id,
+    attribute: translated.attribute,
+    skill: translated.skill,
+    difficulty: translated.difficulty,
+    context: {
+      action: 'free_action',
+      isFreeAction: true,
+      translated: translated as unknown as Record<string, unknown>,
+    },
+    preview: translated.outcomePreview,
+  });
+}
+
 export function commitAdultActionRoll(
   save: WorldSave,
   rollId: string,
   decision: 'accept' | 'reroll' | 'shift_tier',
-): WorldSave {
+  pack?: EraPack,
+): { save: WorldSave; needsNearDeathCheck: boolean; cause: string } {
   const { save: afterResolve, resolved } = resolvePendingRoll(save, rollId, decision);
   const pc = afterResolve.characters[afterResolve.activeCharacterId];
+
+  if (resolved.context.action === 'free_action' && resolved.context.translated) {
+    const translated = resolved.context.translated as unknown as TranslatedFreeAction;
+    const tier = resolved.tier;
+    const isSuccess = tier === 'success' || tier === 'crit_success';
+
+    let nextSave = afterResolve;
+    let nextMoney = pc.money;
+    let nextHp = pc.hp;
+    let nextRep = pc.reputation;
+    const addedFacts: WorldFact[] = [];
+    const updatedChars = { ...nextSave.characters };
+
+    // Apply clamped whitelist side effects (max 2)
+    for (const se of (translated.sideEffects ?? []).slice(0, 2)) {
+      if (se.kind === 'moneyDelta') {
+        const clamped = Math.max(-80, Math.min(80, se.amount));
+        if (isSuccess || clamped < 0) {
+          nextMoney = Math.max(0, nextMoney + clamped);
+        }
+      } else if (se.kind === 'hpDelta') {
+        const clamped = Math.max(-5, Math.min(3, se.amount));
+        if (!isSuccess || clamped > 0) {
+          nextHp = Math.min(pc.maxHp, nextHp + clamped);
+        }
+      } else if (se.kind === 'reputationDelta') {
+        const clamped = Math.max(-12, Math.min(12, se.amount));
+        if (isSuccess || clamped < 0) {
+          nextRep = Math.max(BASELINE.reputationMin, Math.min(BASELINE.reputationMax, nextRep + clamped));
+        }
+      } else if (se.kind === 'addFact' && se.summary.trim()) {
+        const fAlloc = allocateId(nextSave, 'fact');
+        nextSave = fAlloc.save;
+        addedFacts.push({
+          id: fAlloc.id,
+          year: nextSave.year,
+          season: nextSave.season,
+          locationId: pc.locationId,
+          involvedNpcIds: [pc.id],
+          tags: ['free_action'],
+          summary: se.summary.trim().slice(0, 60),
+          weight: 2,
+        });
+      } else if (se.kind === 'affinityDelta') {
+        const target = updatedChars[se.targetNpcId];
+        if (target && target.status === 'alive' && target.locationId === pc.locationId) {
+          const clamped = Math.max(-20, Math.min(20, se.amount));
+          const delta = isSuccess ? clamped : -Math.abs(Math.min(10, clamped));
+          const upsert = (ch: Character, tid: string, d: number): Character => {
+            const exists = ch.relationships.some((r) => r.targetId === tid);
+            return exists
+              ? {
+                  ...ch,
+                  relationships: ch.relationships.map((r) =>
+                    r.targetId === tid
+                      ? { ...r, affinity: Math.max(-100, Math.min(100, r.affinity + d)) }
+                      : r,
+                  ),
+                }
+              : { ...ch, relationships: [...ch.relationships, { targetId: tid, type: 'acquaintance', affinity: d }] };
+          };
+          updatedChars[pc.id] = upsert(updatedChars[pc.id], target.id, delta);
+          updatedChars[target.id] = upsert(target, pc.id, delta);
+        }
+      }
+    }
+
+    // Ensure crit_failure has real stakes even if sideEffects omitted hpDelta/moneyDelta
+    if (tier === 'crit_failure' && nextHp === pc.hp && nextMoney === pc.money) {
+      nextHp = pc.hp - 2;
+    }
+
+    updatedChars[pc.id] = {
+      ...updatedChars[pc.id],
+      hp: nextHp,
+      money: nextMoney,
+      reputation: nextRep,
+    };
+
+    nextSave = {
+      ...nextSave,
+      characters: updatedChars,
+      facts: [...nextSave.facts, ...addedFacts],
+    };
+
+    if (tier === 'crit_success' && translated.skill) {
+      nextSave = recordSkillExperience(nextSave, pc.id, translated.skill, 1);
+    }
+
+    const outText = translated.outcomeText[tier] || `你尝试「${translated.label}」，局势随之而变。`;
+    nextSave = appendNarrative(nextSave, 'narration', outText);
+
+    // Advance active quest via dynamically validated legal nextStageId
+    if (translated.questId && translated.questExitMapping && pack) {
+      const quest = nextSave.activeQuests.find((q) => q.id === translated.questId && q.status === 'active');
+      if (quest) {
+        const legalExits = new Set(getLegalQuestExits(quest, pack));
+        const mappedNext = translated.questExitMapping[tier];
+        if (legalExits.has(mappedNext)) {
+          if (mappedNext === 'COMPLETE') {
+            const latestPc = nextSave.characters[pc.id];
+            nextSave = {
+              ...nextSave,
+              activeQuests: nextSave.activeQuests.map((q) =>
+                q.id === quest.id ? { ...q, status: 'completed' as const } : q,
+              ),
+              completedQuestIds: [...nextSave.completedQuestIds, quest.id],
+              characters: {
+                ...nextSave.characters,
+                [pc.id]: {
+                  ...latestPc,
+                  money: latestPc.money + quest.rewardMoney,
+                  reputation: Math.min(BASELINE.reputationMax, latestPc.reputation + quest.rewardReputation),
+                },
+              },
+            };
+            nextSave = recordSkillExperience(nextSave, pc.id, quest.rewardSkill, 1);
+            nextSave = appendEventLog(nextSave, {
+              type: 'quest_completed',
+              actorId: pc.id,
+              locationId: latestPc.locationId,
+              summary: `借奇谋完成委托【${quest.title}】，得酬银 ${quest.rewardMoney} 钱`,
+            });
+          } else if (mappedNext === 'FAIL') {
+            nextSave = {
+              ...nextSave,
+              activeQuests: nextSave.activeQuests.map((q) =>
+                q.id === quest.id ? { ...q, status: 'failed' as const } : q,
+              ),
+            };
+            nextSave = appendEventLog(nextSave, {
+              type: 'quest_failed',
+              actorId: pc.id,
+              summary: `自由行动失手，委托【${quest.title}】以失败告终`,
+            });
+          } else if (mappedNext !== quest.currentStageId) {
+            const arch = pack.questArchetypes.find((a) => a.id === quest.archetypeId);
+            const nextIdx = arch?.stages.findIndex((s) => s.id === mappedNext) ?? quest.stageIndex + 1;
+            nextSave = {
+              ...nextSave,
+              activeQuests: nextSave.activeQuests.map((q) =>
+                q.id === quest.id ? { ...q, currentStageId: mappedNext, stageIndex: Math.max(0, nextIdx) } : q,
+              ),
+            };
+          }
+        }
+      }
+    }
+
+    nextSave = recordStorytellerOutcome(nextSave, tier, false);
+    const finalPc = nextSave.characters[pc.id];
+    return {
+      save: nextSave,
+      needsNearDeathCheck: finalPc.hp <= 0,
+      cause: `${translated.label}途中重伤`,
+    };
+  }
+
   const npcId = String(resolved.context.npcId ?? '');
   const npc = afterResolve.characters[npcId];
 
@@ -496,10 +696,10 @@ export function commitAdultActionRoll(
       },
     };
     nextSave = appendNarrative(nextSave, 'dialogue', text);
-    return nextSave;
+    return { save: nextSave, needsNearDeathCheck: false, cause: '' };
   }
 
-  return afterResolve;
+  return { save: afterResolve, needsNearDeathCheck: false, cause: '' };
 }
 
 export function interactWithTrace(

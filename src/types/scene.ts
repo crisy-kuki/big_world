@@ -1,3 +1,4 @@
+import type { TranslatedFreeAction } from './ai';
 import type { AttributeKey, SkillKey } from './character';
 import type {
   DifficultyTier,
@@ -108,5 +109,6 @@ export type GameCommand =
   | { type: 'START_PASSING_YEARS'; years?: number }
   | { type: 'CONFIRM_PASSING_YEARS' }
   | { type: 'AFTERMATH_ACTION'; verb: 'bury' | 'loot' | 'report' | 'accept_legacy' | 'leave' }
+  | { type: 'FREE_ACTION_TRANSLATED'; translated: TranslatedFreeAction }
   | { type: 'CHOOSE_TAKEOVER'; candidateId: string }
   | { type: 'CHOOSE_REINCARNATE' };

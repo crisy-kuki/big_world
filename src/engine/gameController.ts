@@ -21,6 +21,7 @@ import {
   performOddJob,
   performRest,
   startCombatAction,
+  startTranslatedFreeAction,
   talkToNpc,
   travelToLocation,
   triggerNearDeathCheck,
@@ -66,7 +67,11 @@ export function dispatchGameCommand(
       } else if (pending.purpose === 'combat') {
         nextSave = commitCombatRoll(save, command.rollId, command.decision).save;
       } else if (pending.purpose === 'adult_action') {
-        nextSave = commitAdultActionRoll(save, command.rollId, command.decision);
+        const ar = commitAdultActionRoll(save, command.rollId, command.decision, pack);
+        nextSave = ar.save;
+        if (ar.needsNearDeathCheck) {
+          nextSave = triggerNearDeathCheck(nextSave, ar.cause);
+        }
       } else if (pending.purpose === 'near_death') {
         const nd = commitNearDeathRoll(save, command.rollId, command.decision, pack);
         nextSave = nd.died ? settleDeath(nd.save, nd.cause, pack) : nd.save;
@@ -127,6 +132,10 @@ export function dispatchGameCommand(
 
     case 'AFTERMATH_ACTION':
       nextSave = performAftermathAction(save, command.verb, pack);
+      break;
+
+    case 'FREE_ACTION_TRANSLATED':
+      nextSave = startTranslatedFreeAction(save, command.translated);
       break;
 
     case 'CHOOSE_TAKEOVER':
