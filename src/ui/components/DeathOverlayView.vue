@@ -7,6 +7,27 @@ const store = useGameStore();
 const save = computed(() => store.worldSave.value!);
 const ds = computed(() => save.value.deathSettlementState!);
 const biography = computed(() => save.value.biographies.find((b) => b.id === ds.value.biographyId));
+const showOriginalBio = ref(false);
+const polishingBio = ref(false);
+
+const displayedBioText = computed(() => {
+  const bio = biography.value;
+  if (!bio) return '';
+  if (showOriginalBio.value) return bio.summary;
+  const live = store.bioStreamMap.value[bio.id];
+  return live || bio.aiPolishedSummary || bio.summary;
+});
+
+async function handlePolishBio() {
+  if (!biography.value || polishingBio.value) return;
+  polishingBio.value = true;
+  showOriginalBio.value = false;
+  try {
+    await store.polishBiographyById(biography.value.id);
+  } finally {
+    polishingBio.value = false;
+  }
+}
 
 const selectedCandidateId = ref<string>(ds.value.candidates[0]?.characterId ?? '');
 
@@ -25,7 +46,20 @@ async function handleReincarnate() {
     <section class="card">
       <span class="badge crit_failure">第 {{ save.generation }} 世 · 落幕</span>
       <h1 class="serif" style="margin: 0.4rem 0;">{{ biography?.name }} 逝于 {{ ds.year }} 年</h1>
-      <p style="font-size: 1.02rem;">{{ biography?.summary }}</p>
+      <p style="font-size: 1.02rem; white-space: pre-line;">
+        {{ displayedBioText }}<span v-if="polishingBio">▍</span>
+      </p>
+      <div v-if="biography && store.aiReady.value" style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
+        <button class="gold" :disabled="polishingBio" @click="handlePolishBio">
+          {{ polishingBio ? 'AI 润色小传中…' : biography.aiPolishedSummary ? '重新流式润色小传' : 'AI 流式润色小传' }}
+        </button>
+        <button
+          v-if="biography.aiPolishedSummary || store.bioStreamMap.value[biography.id]"
+          @click="showOriginalBio = !showOriginalBio"
+        >
+          {{ showOriginalBio ? '查看 AI 小传' : '对照程序原录' }}
+        </button>
+      </div>
 
       <div v-if="ds.leftItems.length > 0" class="sub-box">
         <strong>留在原地的遗物：</strong>

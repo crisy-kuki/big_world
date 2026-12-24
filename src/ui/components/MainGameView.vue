@@ -9,6 +9,7 @@ import {
   SOCIAL_CLASS_LABELS,
 } from '@/engine/constants';
 import type { SceneAction } from '@/types/scene';
+import AiSettingsModal from '@/ui/components/AiSettingsModal.vue';
 import CharacterPanels from '@/ui/components/CharacterPanels.vue';
 import LegacyAndSaveModal from '@/ui/components/LegacyAndSaveModal.vue';
 import LocalMapCanvas from '@/ui/components/LocalMapCanvas.vue';
@@ -20,6 +21,8 @@ const store = useGameStore();
 const mapMode = ref<'world' | 'local'>('world');
 const showCharPanel = ref(false);
 const showLegacyModal = ref(false);
+const showAiModal = ref(false);
+const freeInputText = ref('');
 const logContainerRef = ref<HTMLElement | null>(null);
 
 const save = computed(() => store.worldSave.value!);
@@ -27,7 +30,19 @@ const pc = computed(() => store.activeCharacter.value!);
 const scene = computed(() => store.currentScene.value!);
 const age = computed(() => save.value.year - pc.value.birthYear);
 const hpPercent = computed(() => Math.max(0, Math.min(100, Math.round((pc.value.hp / pc.value.maxHp) * 100))));
-const actionsLocked = computed(() => save.value.pendingRoll !== null || save.value.phase === 'passing_years');
+const actionsLocked = computed(
+  () => save.value.pendingRoll !== null || save.value.phase === 'passing_years' || store.freeActionBusy.value,
+);
+const canUseFreeInput = computed(
+  () => store.aiReady.value && save.value.phase === 'adult' && !actionsLocked.value,
+);
+
+async function handleSubmitFreeInput() {
+  const txt = freeInputText.value.trim();
+  if (!txt || !canUseFreeInput.value) return;
+  const ok = await store.submitFreeAction(txt);
+  if (ok) freeInputText.value = '';
+}
 
 watch(
   () => save.value.narrativeLog.length,
@@ -93,6 +108,9 @@ async function handleAction(action: SceneAction) {
         <span v-else-if="save.phase === 'aftermath'" class="badge failure">后事决断</span>
       </div>
       <div class="top-right">
+        <button @click="showAiModal = true">
+          AI：{{ store.aiStatusLabel.value }}
+        </button>
         <button @click="showCharPanel = true">角色 / 关系 / 委托</button>
         <button @click="showLegacyModal = true">历代 / 传说 / 存档</button>
       </div>
@@ -100,6 +118,10 @@ async function handleAction(action: SceneAction) {
 
     <div v-if="store.errorMessage.value" class="error-banner" style="margin: 0.4rem 1rem 0;">
       {{ store.errorMessage.value }}
+    </div>
+    <div v-else-if="store.aiNotice.value" class="ai-notice">
+      <span>AI 降级提示：{{ store.aiNotice.value }}</span>
+      <button style="padding: 0.12rem 0.5rem; font-size: 0.78rem;" @click="store.clearAiNotice()">知道了</button>
     </div>
 
     <!-- 中部两栏：左（地图 + 角色简况） / 右（滚动叙事记录） -->
@@ -169,8 +191,18 @@ async function handleAction(action: SceneAction) {
 
       <section class="right-col card">
         <div class="scene-banner">
-          <h2 class="serif" style="margin: 0 0 0.25rem;">{{ scene.heading }}</h2>
-          <p style="margin: 0; white-space: pre-line;">{{ scene.narration }}</p>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+            <h2 class="serif" style="margin: 0 0 0.25rem;">{{ scene.heading }}</h2>
+            <div v-if="store.sceneStreaming.value" style="display: flex; align-items: center; gap: 0.45rem;">
+              <span class="badge success">AI 执笔中…</span>
+              <button style="padding: 0.15rem 0.5rem; font-size: 0.78rem;" @click="store.skipSceneStream()">
+                跳过等待
+              </button>
+            </div>
+          </div>
+          <p style="margin: 0; white-space: pre-line;">
+            {{ scene.narration }}<span v-if="store.sceneStreaming.value" class="stream-cursor">▍</span>
+          </p>
         </div>
 
         <div ref="logContainerRef" class="narrative-scroll">
@@ -226,11 +258,35 @@ async function handleAction(action: SceneAction) {
         <div class="free-input-row">
           <label class="muted" style="white-space: nowrap;">其他行动：</label>
           <input
+            v-model="freeInputText"
             type="text"
-            disabled
-            :placeholder="scene.freeInputDisabledReason"
+            :disabled="!canUseFreeInput"
+            :placeholder="
+              store.aiReady.value
+                ? save.phase === 'adult'
+                  ? '输入你想采取的创意行动（例：悄悄割断马缰引开守卫）…'
+                  : '当前特殊阶段请使用上方选项。'
+                : '在顶栏「AI 设置」中启用 DeepSeek 或本地千问后可输入自由行动。'
+            "
             style="flex: 1;"
+            @keyup.enter="handleSubmitFreeInput"
           />
+          <button
+            v-if="store.freeActionBusy.value"
+            type="button"
+            @click="store.cancelFreeAction()"
+          >
+            解析中…（取消）
+          </button>
+          <button
+            v-else
+            type="button"
+            class="gold"
+            :disabled="!canUseFreeInput || !freeInputText.trim()"
+            @click="handleSubmitFreeInput"
+          >
+            尝试此举
+          </button>
           <div v-if="save.lastResolvedRoll" class="last-roll">
             <span class="badge" :class="save.lastResolvedRoll.tier">
               上回掷骰 {{ save.lastResolvedRoll.rawD20 }}
@@ -244,6 +300,7 @@ async function handleAction(action: SceneAction) {
 
     <CharacterPanels v-if="showCharPanel" :save="save" @close="showCharPanel = false" />
     <LegacyAndSaveModal v-if="showLegacyModal" @close="showLegacyModal = false" />
+    <AiSettingsModal v-if="showAiModal" @close="showAiModal = false" />
   </div>
 </template>
 
@@ -418,5 +475,22 @@ async function handleAction(action: SceneAction) {
   gap: 1rem;
   background: #fdf9ef;
   border-color: var(--gold);
+}
+.ai-notice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  background: #f8efd9;
+  border: 1px solid var(--gold);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  color: #6b470c;
+}
+.stream-cursor {
+  display: inline-block;
+  color: var(--gold);
+  margin-left: 2px;
 }
 </style>

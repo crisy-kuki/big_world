@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import AiSettingsModal from '@/ui/components/AiSettingsModal.vue';
 import { useGameStore } from '@/ui/store/useGameStore';
 import type { ChaosLevel } from '@/types/world';
 
 const store = useGameStore();
+const showAiModal = ref(false);
 
 const selectedSlot = ref('slot_1');
 const selectedPresetId = ref(store.eraPack.value.presets[0]?.id ?? 'stable_county');
@@ -74,8 +76,19 @@ async function handleImportFile(event: Event) {
   <div class="setup-page">
     <header class="setup-header">
       <h1 class="serif">大世书</h1>
-      <p class="muted">单机文字跑团 · 持久世界与代际留痕（阶段一离线版）</p>
+      <p class="muted">单机文字跑团 · 持久世界与代际留痕（支持 DeepSeek / 本地千问与离线模板）</p>
+      <div style="margin-top: 0.6rem; display: flex; justify-content: center; gap: 0.6rem; align-items: center;">
+        <span class="badge" :class="store.aiReady.value ? 'crit_success' : ''">
+          {{ store.aiStatusLabel.value }}
+        </span>
+        <button type="button" @click="showAiModal = true">AI 接口与流式设置</button>
+      </div>
     </header>
+
+    <div v-if="store.worldIntroStreaming.value || store.worldIntroStreamText.value" class="card" style="margin-bottom: 1rem; border-color: var(--gold); background: #fdf9ef;">
+      <strong class="serif">正在以 AI 扩写开篇世界志…</strong>
+      <p style="margin: 0.4rem 0 0; white-space: pre-line;">{{ store.worldIntroStreamText.value }}<span v-if="store.worldIntroStreaming.value">▍</span></p>
+    </div>
 
     <div v-if="store.errorMessage.value" class="error-banner">
       {{ store.errorMessage.value }}
@@ -199,10 +212,12 @@ async function handleImportFile(event: Event) {
         </div>
 
         <button class="primary" style="width: 100%; margin-top: 0.6rem;" :disabled="store.busy.value" @click="handleCreate">
-          开启新世界并随机出生
+          {{ store.busy.value ? '正在建立世界…' : '开启新世界并随机出生' }}
         </button>
       </section>
     </div>
+
+    <AiSettingsModal v-if="showAiModal" @close="showAiModal = false" />
   </div>
 </template>
 

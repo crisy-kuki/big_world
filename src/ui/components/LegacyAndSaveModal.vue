@@ -16,10 +16,32 @@ const save = computed(() => store.worldSave.value!);
 const renderedLegends = computed(() =>
   [...save.value.legends].reverse().map((leg) => ({
     ...leg,
-    displayText: getDriftedLegendText(leg, save.value.year, store.eraPack.value),
+    displayText:
+      store.legendStreamMap.value[leg.id] ||
+      leg.aiDriftedText ||
+      getDriftedLegendText(leg, save.value.year, store.eraPack.value),
     isDrifted: save.value.year - leg.year >= 15,
   })),
 );
+const polishingId = ref<string | null>(null);
+
+async function handlePolishBio(bioId: string) {
+  polishingId.value = bioId;
+  try {
+    await store.polishBiographyById(bioId);
+  } finally {
+    polishingId.value = null;
+  }
+}
+
+async function handlePolishLegend(legId: string) {
+  polishingId.value = legId;
+  try {
+    await store.polishLegendById(legId);
+  } finally {
+    polishingId.value = null;
+  }
+}
 
 function handleExport() {
   const json = store.exportCurrentSave();
@@ -79,7 +101,19 @@ async function handleImport(event: Event) {
             <strong class="serif">第 {{ bio.generation }} 世 · {{ bio.name }}</strong>
             <span class="muted">{{ bio.birthYear }}—{{ bio.deathYear }}年</span>
           </div>
-          <p style="margin: 0.35rem 0;">{{ bio.summary }}</p>
+          <p style="margin: 0.35rem 0; white-space: pre-line;">
+            {{ store.bioStreamMap.value[bio.id] || bio.aiPolishedSummary || bio.summary }}
+            <span v-if="polishingId === bio.id">▍</span>
+          </p>
+          <div v-if="store.aiReady.value" style="margin-top: 0.3rem;">
+            <button
+              style="padding: 0.2rem 0.55rem; font-size: 0.8rem;"
+              :disabled="polishingId !== null"
+              @click="handlePolishBio(bio.id)"
+            >
+              {{ polishingId === bio.id ? '流式润色中…' : bio.aiPolishedSummary ? '重新润色小传' : 'AI 流式润色小传' }}
+            </button>
+          </div>
         </article>
       </div>
 
@@ -90,7 +124,18 @@ async function handleImport(event: Event) {
             <strong class="serif">{{ leg.title }}</strong>
             <span class="badge">{{ leg.year }}年{{ leg.isDrifted ? ' · 已走样' : '' }}</span>
           </div>
-          <p style="margin: 0.35rem 0 0;">{{ leg.displayText }}</p>
+          <p style="margin: 0.35rem 0 0; white-space: pre-line;">
+            {{ leg.displayText }}<span v-if="polishingId === leg.id">▍</span>
+          </p>
+          <div v-if="store.aiReady.value" style="margin-top: 0.35rem;">
+            <button
+              style="padding: 0.2rem 0.55rem; font-size: 0.8rem;"
+              :disabled="polishingId !== null"
+              @click="handlePolishLegend(leg.id)"
+            >
+              {{ polishingId === leg.id ? '流式改写中…' : leg.aiDriftedText ? '重新坊间改写' : 'AI 流式坊间改写' }}
+            </button>
+          </div>
         </article>
       </div>
 
