@@ -89,8 +89,14 @@ export function generateQuestOffers(
   const offers: QuestOffer[] = [];
   const count = Math.min(maxOffers, availableArchetypes.length);
 
-  // Deterministic selection based on year + completed count + location so view stays stable
-  const offset = (save.year + save.completedQuestIds.length + save.activeQuests.length) % availableArchetypes.length;
+  // Deterministic selection based on year + completed count + location so different settlements offer varied quests
+  let locHash = 0;
+  for (let idx = 0; idx < pc.locationId.length; idx++) {
+    locHash = (locHash * 31 + pc.locationId.charCodeAt(idx)) % 997;
+  }
+  const offset =
+    (save.year + save.completedQuestIds.length + save.activeQuests.length + locHash) %
+    availableArchetypes.length;
 
   for (let i = 0; i < count; i++) {
     const archetype = availableArchetypes[(offset + i) % availableArchetypes.length];

@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { loadAncientEraPack } from '@/data/ancient';
 import { dispatchGameCommand } from '@/engine/gameController';
 import { chooseInfancyDomain, commitInfancyRoll, spawnNewborn } from '@/engine/infancy';
-import { acceptQuest } from '@/engine/questEngine';
+import { acceptQuest, generateQuestOffers } from '@/engine/questEngine';
 import { createWorld } from '@/engine/worldGen';
 import type { RollTier, WorldDomain } from '@/types/world';
 
-describe('Ancient Era Pack MVP Content Validation (Task 14)', () => {
+describe('Ancient Era Pack Full Phase-1 Content Validation (Task 14 + Task 15)', () => {
   const pack = loadAncientEraPack();
 
   it('has 3 distinct preset backgrounds and >= 3 world events per domain per tier + reincarnation events', () => {
@@ -27,13 +27,49 @@ describe('Ancient Era Pack MVP Content Validation (Task 14)', () => {
     expect(reincEvents.length).toBeGreaterThanOrEqual(3);
   });
 
-  it('has 5 valid 3-stage MVP quest archetypes with zero broken stage links and playable simulation', () => {
-    expect(pack.questArchetypes).toHaveLength(5);
+  it('has 10 valid quest archetypes with reachable COMPLETE/FAIL paths, valid placeholders, and full engine playability', () => {
+    expect(pack.questArchetypes).toHaveLength(10);
+
+    const expectedArchetypes = [
+      '送货',
+      '寻人',
+      '纠纷调解',
+      '狩猎驱兽',
+      '调查旧案',
+      '营救',
+      '护送',
+      '寻物',
+      '医治',
+      '讨债/复仇',
+    ];
+    expect(pack.questArchetypes.map((a) => a.archetype)).toEqual(expectedArchetypes);
+
+    const allowedVars = new Set(['target', 'giver', 'region']);
+    const checkPlaceholders = (text: string, ctx: string) => {
+      const matches = text.matchAll(/\{(\w+)\}/g);
+      for (const m of matches) {
+        expect(allowedVars.has(m[1]), `Unexpected placeholder {${m[1]}} in ${ctx}`).toBe(true);
+      }
+    };
 
     for (const arch of pack.questArchetypes) {
+      checkPlaceholders(arch.titleTemplate, `${arch.id}.titleTemplate`);
+      checkPlaceholders(arch.summaryTemplate, `${arch.id}.summaryTemplate`);
+
       const stageIds = new Set(arch.stages.map((s) => s.id));
       expect(arch.stages.length).toBeGreaterThanOrEqual(3);
-      for (const stage of arch.stages) {
+
+      // BFS reachability from stage[0] to verify both COMPLETE and FAIL are reachable
+      const reachable = new Set<string>([arch.stages[0].id]);
+      const queue = [arch.stages[0].id];
+      let canComplete = false;
+      let canFail = false;
+
+      while (queue.length > 0) {
+        const sid = queue.shift()!;
+        const stage = arch.stages.find((s) => s.id === sid)!;
+        checkPlaceholders(stage.description, `${arch.id}.${sid}.description`);
+
         for (const opt of stage.options) {
           for (const tier of ['crit_failure', 'failure', 'success', 'crit_success'] as const) {
             const next = opt.outcomes[tier].nextStageId;
@@ -41,12 +77,22 @@ describe('Ancient Era Pack MVP Content Validation (Task 14)', () => {
               next === 'COMPLETE' || next === 'FAIL' || stageIds.has(next),
               `Broken stage link in ${arch.id}/${stage.id}/${opt.id}/${tier} -> ${next}`,
             ).toBe(true);
+
+            if (next === 'COMPLETE') canComplete = true;
+            else if (next === 'FAIL') canFail = true;
+            else if (!reachable.has(next)) {
+              reachable.add(next);
+              queue.push(next);
+            }
           }
         }
       }
+
+      expect(canComplete, `${arch.id} cannot reach COMPLETE`).toBe(true);
+      expect(canFail, `${arch.id} cannot reach FAIL`).toBe(true);
     }
 
-    // Play through each of the 5 archetypes in the real engine
+    // Play through each of the 10 archetypes end-to-end in the real engine
     for (const arch of pack.questArchetypes) {
       let save = createWorld(
         { seed: `play-${arch.id}`, eraId: 'ancient', presetId: 'stable_county', chaos: 'peaceful' },
@@ -77,7 +123,7 @@ describe('Ancient Era Pack MVP Content Validation (Task 14)', () => {
       );
 
       let guard = 0;
-      while (save.activeQuests[0].status === 'active' && save.phase !== 'death_settlement' && guard < 12) {
+      while (save.activeQuests[0].status === 'active' && save.phase !== 'death_settlement' && guard < 16) {
         guard++;
         if (save.pendingRoll) {
           save = dispatchGameCommand(
@@ -101,5 +147,33 @@ describe('Ancient Era Pack MVP Content Validation (Task 14)', () => {
 
       expect(['completed', 'failed', 'abandoned_by_death']).toContain(save.activeQuests[0].status);
     }
+  });
+
+  it('offers varied quests across different settlements from the 10-archetype catalog', () => {
+    let save = createWorld(
+      { seed: 'variety-seed', eraId: 'ancient', presetId: 'stable_county', chaos: 'unrest' },
+      pack,
+    );
+    save = spawnNewborn(save, pack);
+    const domains: WorldDomain[] = ['weather', 'war', 'wildlife', 'health'];
+    for (let i = 0; i < 4; i++) {
+      save = chooseInfancyDomain(save, domains[i], pack);
+      save = commitInfancyRoll(save, save.pendingRoll!.rollId, 'accept', pack).save;
+    }
+
+    const pcId = save.activeCharacterId;
+    const seenArchetypes = new Set<string>();
+    for (const loc of save.map.locations.filter((l) => l.kind !== 'wilderness')) {
+      const moved = {
+        ...save,
+        characters: {
+          ...save.characters,
+          [pcId]: { ...save.characters[pcId], locationId: loc.id },
+        },
+      };
+      const offers = generateQuestOffers(moved, pack, undefined, 2);
+      for (const o of offers) seenArchetypes.add(o.archetypeId);
+    }
+    expect(seenArchetypes.size).toBeGreaterThanOrEqual(4);
   });
 });

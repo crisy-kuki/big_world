@@ -578,5 +578,619 @@
         ]
       }
     ]
+  },
+  {
+    "id": "q_rescue",
+    "archetype": "营救",
+    "titleTemplate": "夜救肉票出{target}",
+    "summaryTemplate": "{giver}的幼亲被一股悍匪劫至{target}荒庙勒索重金，报官恐遭撕票，恳请你设法救人脱险。",
+    "hookPreference": ["close_npc", "wish", "reputation"],
+    "rewardMoney": 230,
+    "rewardReputation": 16,
+    "rewardSkill": "stealth",
+    "legacyHookTitle": "仍困荒庙的肉票",
+    "legacyHookSummary": "前人夜探贼窝未归，被劫的家眷仍生死未卜，苦主一家急得几乎绝望。",
+    "stages": [
+      {
+        "id": "s1",
+        "title": "摸清贼窝",
+        "description": "荒庙踞在{target}北坡，断墙外篝火明灭，隐约有三四名持刀汉子轮流巡哨。",
+        "locationHint": "wilderness",
+        "options": [
+          {
+            "id": "s1_scout",
+            "label": "伏在草坡观察换岗规律与偏门位置",
+            "attribute": "mind",
+            "skill": "perception",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你摸清了后殿塌墙缺口与酒醉暗哨，救人路线了然于胸。", "nextStageId": "s2", "days": 1, "grantSkillExp": "perception" },
+              "success": { "text": "记下了巡哨换班的时辰，寻得一处隐蔽潜入点。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "蹲守至后半夜露水寒重，虽摸清大致布局，人却受了点凉气。", "nextStageId": "s2", "hpDelta": -2, "days": 1 },
+              "crit_failure": { "text": "踩碎枯枝惊动放哨贼人，你在山坡滚落擦伤，庙内戒备立时收紧。", "nextStageId": "s2", "hpDelta": -4, "days": 2 }
+            }
+          },
+          {
+            "id": "s1_snatch",
+            "label": "趁落单贼人出林解手，悄然制住问口供",
+            "attribute": "agility",
+            "skill": "stealth",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "你一把捂嘴勒倒暗哨，顺手搜出柴房钥匙与贼人暗号。", "nextStageId": "s2", "days": 1, "grantSkillExp": "stealth" },
+              "success": { "text": "成功套出肉票被关在东侧偏殿的消息，把人捆在树后。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "缠斗间挨了一肘子才把对方敲晕，动静险些惊动庙里人。", "nextStageId": "s2", "hpDelta": -3, "days": 1 },
+              "crit_failure": { "text": "贼人拼命挣扎高声呼救，只能当场硬拼！", "nextStageId": "s2", "hpDelta": -3, "triggerCombat": { "enemyName": "荒庙放哨悍匪", "enemyHp": 10, "enemyAttack": 3, "enemyDefense": 11 }, "days": 1 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "title": "荒庙救人",
+        "description": "偏殿柴房木门紧锁，里头传来压抑的啜泣声，前院贼首正大口吃酒。",
+        "locationHint": "wilderness",
+        "options": [
+          {
+            "id": "s2_sneak",
+            "label": "点着西侧草垛调虎离山，趁乱撬锁背人撤离",
+            "attribute": "agility",
+            "skill": "stealth",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "草垛浓烟一起贼众蜂拥救火，你毫发无伤解开绳索带人翻出后墙。", "nextStageId": "s3", "days": 1, "grantSkillExp": "stealth" },
+              "success": { "text": "趁院中大乱撞开木门，扶起惊魂未定的肉票迅速遁入林影。", "nextStageId": "s3", "days": 1 },
+              "failure": { "text": "退到墙根时被一名回防贼人撞见，你替肉票挡了一刀才冲出去。", "nextStageId": "s3", "hpDelta": -4, "days": 1 },
+              "crit_failure": { "text": "火势未起反被贼首亲率人马堵在偏殿门口！", "nextStageId": "s3", "hpDelta": -3, "triggerCombat": { "enemyName": "荒庙悍匪头目", "enemyHp": 13, "enemyAttack": 3, "enemyDefense": 12 }, "days": 1 }
+            }
+          },
+          {
+            "id": "s2_bluff",
+            "label": "伪作苦主派来的送赎金使者，面见贼首周旋",
+            "attribute": "charm",
+            "skill": "persuasion",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "你以假银票加官兵围山之说唬得贼首心慌，竟逼得他先放人保命。", "nextStageId": "s3", "reputationDelta": 6, "days": 1, "grantSkillExp": "persuasion" },
+              "success": { "text": "掏出 40 钱作定金稳住贼首，趁验人间隙寻机夺人脱身。", "nextStageId": "s3", "moneyDelta": -40, "days": 1 },
+              "failure": { "text": "贼首贪得无厌硬抠走 60 钱才肯松口放人。", "nextStageId": "s3", "moneyDelta": -60, "days": 1 },
+              "crit_failure": { "text": "贼首识破你空手套白狼，拍案拔刀扑上前来！", "nextStageId": "s3", "hpDelta": -4, "triggerCombat": { "enemyName": "多疑贼首", "enemyHp": 12, "enemyAttack": 4, "enemyDefense": 12 }, "days": 1 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "title": "甩脱追兵",
+        "description": "身后火把连成一线，悍匪察觉失了肉票正顺山道紧追不舍，天亮前必须赶回聚落。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "s3_river",
+            "label": "涉浅溪抹去足迹，绕山梁小道归城",
+            "attribute": "physique",
+            "skill": "survival",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你带着人踩水断踪，拂晓前平安踏入城门，家属跪地相谢另奉厚礼。", "nextStageId": "COMPLETE", "moneyDelta": 45, "reputationDelta": 8, "days": 1, "grantSkillExp": "survival", "addFact": "有义士夜闯荒庙智救肉票，悍匪扑空。" },
+              "success": { "text": "涉溪绕路甩开追兵，安稳将人交还苦主。", "nextStageId": "COMPLETE", "days": 2, "addFact": "被劫肉票安然获救归家。" },
+              "failure": { "text": "寒溪刺骨耗尽气力，虽把人送回，你也大病一场耗了些药钱。", "nextStageId": "COMPLETE", "hpDelta": -3, "moneyDelta": -20, "days": 2 },
+              "crit_failure": { "text": "溪岸泥滑滚落深沟，你重伤失散，肉票再度被追兵掳回。", "nextStageId": "FAIL", "hpDelta": -6, "reputationDelta": -8, "days": 2, "addFact": "荒庙营救功亏一篑，肉票再落贼手。" }
+            }
+          },
+          {
+            "id": "s3_hold",
+            "label": "择窄道断后喝阻，护送肉票先行入城",
+            "attribute": "charm",
+            "skill": "intimidate",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你立于隘口虚张官军伏兵之势，追匪不敢越雷池一步，名声大振！", "nextStageId": "COMPLETE", "reputationDelta": 12, "days": 1, "grantSkillExp": "intimidate", "addFact": "孤身立隘喝退追匪，救人美名传遍郡县。" },
+              "success": { "text": "拖住追兵半炷香功夫，确认肉票进城后你也安然抽身。", "nextStageId": "COMPLETE", "hpDelta": -2, "days": 1 },
+              "failure": { "text": "乱箭擦伤肩头，拼死缠斗才保住肉票逃生。", "nextStageId": "COMPLETE", "hpDelta": -5, "days": 2 },
+              "crit_failure": { "text": "隘口被贼众绕后包抄，你重创倒地，苦主家眷生死难料。", "nextStageId": "FAIL", "hpDelta": -7, "reputationDelta": -6, "days": 2 }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q_escort",
+    "archetype": "护送",
+    "titleTemplate": "护送药车赴{target}",
+    "summaryTemplate": "{giver}筹齐一车紧缺药材与银契要运往{target}，沿途关卡刁难、流寇伺机，重金聘你随车押护。",
+    "hookPreference": ["background", "close_npc", "reputation"],
+    "rewardMoney": 240,
+    "rewardReputation": 12,
+    "rewardSkill": "trade",
+    "legacyHookTitle": "中途失主的药材商车",
+    "legacyHookSummary": "前人押护药车途中身亡，余货与委托人托付仍滞留荒道，亟待接手。",
+    "stages": [
+      {
+        "id": "s1",
+        "title": "整车启行",
+        "description": "两辆大车装满药包与木箱，出发前车夫嘀咕左轮微松，账单也有两处模糊。",
+        "locationHint": "current",
+        "options": [
+          {
+            "id": "s1_craft",
+            "label": "亲手加固车轴并在车底改出藏契暗格",
+            "attribute": "agility",
+            "skill": "craft",
+            "difficulty": "easy",
+            "outcomes": {
+              "crit_success": { "text": "车轴稳如磐石，暗格天衣无缝，沿途车行快了半日。", "nextStageId": "s2", "days": 1, "grantSkillExp": "craft" },
+              "success": { "text": "紧好楔钉与油布，车队稳当启程。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "途中轮毂仍出了点小毛病，花钱找铁匠补修耽误一天。", "nextStageId": "s2", "moneyDelta": -20, "days": 2 },
+              "crit_failure": { "text": "车轮刚出十里便卡断，翻车压坏一箱药材，自己也扭伤手腕。", "nextStageId": "s2", "hpDelta": -3, "moneyDelta": -30, "days": 2 }
+            }
+          },
+          {
+            "id": "s1_trade",
+            "label": "逐箱清点货单，重议车夫工钱与规矩",
+            "attribute": "charm",
+            "skill": "trade",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "查出两名手脚不干净的脚夫提前辞退，还顺手省下 30 钱盘费。", "nextStageId": "s2", "moneyDelta": 30, "days": 1, "grantSkillExp": "trade" },
+              "success": { "text": "账目清清楚楚，随行脚夫皆服管束。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "脚夫嫌工钱偏低磨蹭半日，多添些饭钱才肯上路。", "nextStageId": "s2", "moneyDelta": -15, "days": 2 },
+              "crit_failure": { "text": "清点过于苛刻引发口角，一名脚夫半路撂挑子还顺走些干粮。", "nextStageId": "s2", "reputationDelta": -4, "moneyDelta": -25, "days": 2 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "title": "关卡刁难",
+        "description": "行至官道税卡，守卡什长倚着木栅眯眼打量药车，张口便要加收三倍过路“验药银”。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "s2_persuade",
+            "label": "递上合礼茶敬，借州衙急救民疫名义周旋",
+            "attribute": "charm",
+            "skill": "persuasion",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你言辞得体又不卑不亢，什长唯恐担责，竟挥手免税放行。", "nextStageId": "s3", "reputationDelta": 5, "days": 1, "grantSkillExp": "persuasion" },
+              "success": { "text": "只出了寻常 15 钱茶水银便顺利过卡。", "nextStageId": "s3", "moneyDelta": -15, "days": 1 },
+              "failure": { "text": "软磨硬泡半日，仍被抠去 40 钱才肯抬杆。", "nextStageId": "s3", "moneyDelta": -40, "days": 2 },
+              "crit_failure": { "text": "什长借口药包藏私强扣一袋药材，推搡间你还挨了一枪杆。", "nextStageId": "s3", "hpDelta": -3, "moneyDelta": -45, "days": 2 }
+            }
+          },
+          {
+            "id": "s2_intimidate",
+            "label": "冷声点破其私设关卡罪责，以报官相压",
+            "attribute": "charm",
+            "skill": "intimidate",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "什长见你气度沉冷以为来头不小，陪着笑脸立刻放行。", "nextStageId": "s3", "reputationDelta": 6, "days": 1, "grantSkillExp": "intimidate" },
+              "success": { "text": "对方不敢把事闹大，哼了一声撤开拒马。", "nextStageId": "s3", "days": 1 },
+              "failure": { "text": "强硬顶撞反遭晾在路边晒了一整日，最后仍破了财。", "nextStageId": "s3", "moneyDelta": -35, "days": 2 },
+              "crit_failure": { "text": "彻底惹恼守卡兵痞，几名恶丁围上来拳脚相加！", "nextStageId": "s3", "hpDelta": -4, "triggerCombat": { "enemyName": "刁难税卡兵痞", "enemyHp": 11, "enemyAttack": 3, "enemyDefense": 11 }, "days": 1 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "title": "野店夜警",
+        "description": "天黑投宿荒道小店，店小二端来的热汤香气古怪，窗外竹林隐约有靴声移动。",
+        "locationHint": "wilderness",
+        "options": [
+          {
+            "id": "s3_sense",
+            "label": "银针验汤识破蒙汗药，将计就计反制黑店",
+            "attribute": "mind",
+            "skill": "perception",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你暗中换汤佯装昏睡，待黑店伙计摸进门一举捆翻，还搜出赃银 40 钱。", "nextStageId": "s4", "moneyDelta": 40, "days": 1, "grantSkillExp": "perception" },
+              "success": { "text": "及时喝止车夫勿饮毒汤，连夜套车离开是非之地。", "nextStageId": "s4", "days": 1 },
+              "failure": { "text": "一名车夫已抿了半口晕倒，你背人冲出院门时被暗器擦伤。", "nextStageId": "s4", "hpDelta": -4, "days": 1 },
+              "crit_failure": { "text": "药力发作头晕目眩，黑店打手破门而入，唯有咬牙血战！", "nextStageId": "s4", "hpDelta": -4, "triggerCombat": { "enemyName": "黑店夺货贼", "enemyHp": 12, "enemyAttack": 3, "enemyDefense": 12 }, "days": 1 }
+            }
+          },
+          {
+            "id": "s3_guard",
+            "label": "干脆不食店中水饭，持刃彻夜守车迎敌",
+            "attribute": "physique",
+            "skill": "combat",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "半夜摸来的三名毛贼见你横刀而立、杀气森然，未敢近身便溜走了。", "nextStageId": "s4", "reputationDelta": 5, "days": 1, "grantSkillExp": "combat" },
+              "success": { "text": "交手数合击退试探的劫匪，保住了整车药材。", "nextStageId": "s4", "hpDelta": -2, "days": 1 },
+              "failure": { "text": "寡不敌众受了些外伤，好在车队趁乱冲出院门未丢大货。", "nextStageId": "s4", "hpDelta": -5, "days": 1 },
+              "crit_failure": { "text": "劫匪人多势众将车队团团围死，只得拼死搏杀！", "nextStageId": "s4", "hpDelta": -3, "triggerCombat": { "enemyName": "夜袭劫车悍匪", "enemyHp": 13, "enemyAttack": 3, "enemyDefense": 12 }, "days": 1 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s4",
+        "title": "抵埠交割",
+        "description": "车队终于驶入{target}药行后院，一名随行车夫途中受寒发热，东家正逐箱验货。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "s4_settle",
+            "label": "对照清单核验斤两，爽利结清押镖尾款",
+            "attribute": "charm",
+            "skill": "trade",
+            "difficulty": "easy",
+            "outcomes": {
+              "crit_success": { "text": "药材干燥完好、银契分毫不差，东家大赞可靠，另赏 50 钱茶资。", "nextStageId": "COMPLETE", "moneyDelta": 50, "reputationDelta": 8, "days": 1, "addFact": "一批急药平安护抵，押镖人声誉鹊起。" },
+              "success": { "text": "验货无误，全额领到酬劳。", "nextStageId": "COMPLETE", "days": 1, "addFact": "药车顺利护送抵达目的地。" },
+              "failure": { "text": "几包药材受潮发黏，东家扣了 45 钱折损银。", "nextStageId": "COMPLETE", "moneyDelta": -45, "days": 1 },
+              "crit_failure": { "text": "清点时竟发现暗格银契遗落半途，东家震怒拒付酬银并扬言追责。", "nextStageId": "FAIL", "reputationDelta": -12, "days": 1, "addFact": "护送药车途中遗失要契，东家与押镖人反目。" }
+            }
+          },
+          {
+            "id": "s4_care",
+            "label": "先替发热车夫煎药退烧，再从容与东家交割",
+            "attribute": "mind",
+            "skill": "medicine",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "车夫很快退热，众人皆感你重情重义，东家当场加赏并邀约日后再合作。", "nextStageId": "COMPLETE", "moneyDelta": 35, "reputationDelta": 12, "days": 1, "grantSkillExp": "medicine", "addFact": "护镖不忘救护车夫，义气传于行商之间。" },
+              "success": { "text": "安顿好车夫后顺利完成交割，众人交口称赞。", "nextStageId": "COMPLETE", "reputationDelta": 6, "days": 1 },
+              "failure": { "text": "耽搁了交货吉时，东家嘴上不说却压减了 25 钱赏银。", "nextStageId": "COMPLETE", "moneyDelta": -25, "days": 2 },
+              "crit_failure": { "text": "照料车夫期间后院混进小贼顺走最贵重的一箱参茸，交割彻底泡汤。", "nextStageId": "FAIL", "reputationDelta": -10, "days": 2 }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q_relic",
+    "archetype": "寻物",
+    "titleTemplate": "寻回遗失家传玉印于{target}",
+    "summaryTemplate": "{giver}家传的一枚前朝旧玉印在{target}一带遗失，关乎祖产契证，听说已流入黑市当铺，托你追回。",
+    "hookPreference": ["wish", "predecessor", "background"],
+    "rewardMoney": 190,
+    "rewardReputation": 14,
+    "rewardSkill": "craft",
+    "legacyHookTitle": "流落黑市的家传玉印",
+    "legacyHookSummary": "前人追查旧玉印的下落戛然而止，那枚关乎宗族祖产的印信仍不知所踪。",
+    "stages": [
+      {
+        "id": "s1",
+        "title": "黑市摸底",
+        "description": "{target}鬼市黎明前最是热闹，古玩摊主与牙人三缄其口，只认行话与真银。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "s1_trade",
+            "label": "扮作外乡古玩客，掷钱引牙人露口风",
+            "attribute": "charm",
+            "skill": "trade",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你一眼戳破摊主的赝品把戏，牙人佩服你懂行，直接指明了真印藏在聚宝当铺。", "nextStageId": "s2", "days": 1, "grantSkillExp": "trade" },
+              "success": { "text": "花了 15 钱买小玩意套近乎，打听到玉印三日前被人当进了后街老铺。", "nextStageId": "s2", "moneyDelta": -15, "days": 1 },
+              "failure": { "text": "牙人故意绕圈子，你白花 30 钱买了件假货才摸到正主门路。", "nextStageId": "s2", "moneyDelta": -30, "days": 2 },
+              "crit_failure": { "text": "露了财反被鬼市扒手盯上，钱包遭割还与地痞推搡受了轻伤。", "nextStageId": "s2", "hpDelta": -2, "moneyDelta": -45, "days": 2 }
+            }
+          },
+          {
+            "id": "s1_lore",
+            "label": "凭篆文与旧拓片线索向书画老掌柜请教",
+            "attribute": "mind",
+            "skill": "lore",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "老掌柜见你谈吐雅正，翻出旧账册指出收印之人的名姓与住处。", "nextStageId": "s2", "reputationDelta": 4, "days": 1, "grantSkillExp": "lore" },
+              "success": { "text": "顺着篆刻流派一路追问，很快锁定了经手典当的掌柜。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "文人迂腐绕了不少弯路，耗了两天才摸到当铺门前。", "nextStageId": "s2", "days": 2 },
+              "crit_failure": { "text": "误将拓片示于暗通销赃者的掮客，对方连夜转移了暗库。", "nextStageId": "s2", "reputationDelta": -4, "days": 2 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "title": "当铺追印",
+        "description": "当铺掌柜死不承认收过脏物，其实玉印就锁在后院账房的樟木铁柜里。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "s2_stealth",
+            "label": "入夜翻进后院，开锁取回玉印并留下当票折银",
+            "attribute": "agility",
+            "skill": "stealth",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "轻手轻脚拨开铜锁，精准取出真印全身而退，无人察觉。", "nextStageId": "s3", "days": 1, "grantSkillExp": "stealth" },
+              "success": { "text": "略费周折撬开铁柜，顺手取回玉印翻墙离去。", "nextStageId": "s3", "days": 1 },
+              "failure": { "text": "惊动了院中看门恶犬，你带印逃出时被咬伤小腿。", "nextStageId": "s3", "hpDelta": -4, "days": 1 },
+              "crit_failure": { "text": "账房护院提着哨棒破门堵路，只能硬着头皮交手！", "nextStageId": "s3", "hpDelta": -3, "triggerCombat": { "enemyName": "当铺凶悍护院", "enemyHp": 11, "enemyAttack": 3, "enemyDefense": 11 }, "days": 1 }
+            }
+          },
+          {
+            "id": "s2_persuade",
+            "label": "亮出官署销赃律例，软硬兼施令掌柜平价吐印",
+            "attribute": "charm",
+            "skill": "persuasion",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "掌柜自知理亏怕惹官司，原样奉还玉印还不敢收半文赎银。", "nextStageId": "s3", "reputationDelta": 5, "days": 1, "grantSkillExp": "persuasion" },
+              "success": { "text": "付了 35 钱本金赎回玉印，双方和平了结。", "nextStageId": "s3", "moneyDelta": -35, "days": 1 },
+              "failure": { "text": "掌柜咬死要价，你不得不掏出 60 钱才把印赎出来。", "nextStageId": "s3", "moneyDelta": -60, "days": 1 },
+              "crit_failure": { "text": "掌柜狗急跳墙暗中喊来地痞将你乱棍赶出铺门，险些空手而归。", "nextStageId": "s3", "hpDelta": -4, "reputationDelta": -5, "days": 2 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "title": "辨真归主",
+        "description": "到手竟有两枚几乎一模一样的青玉印，归途巷口更有陌生汉子尾随窥伺。",
+        "locationHint": "current",
+        "options": [
+          {
+            "id": "s3_craft",
+            "label": "细检印纽刀工与暗纹，剔除赝品归还真印",
+            "attribute": "agility",
+            "skill": "craft",
+            "difficulty": "easy",
+            "outcomes": {
+              "crit_success": { "text": "你辨出真印暗刻并顺手修补了印匣，委托人欣喜若狂另赠厚银。", "nextStageId": "COMPLETE", "moneyDelta": 45, "reputationDelta": 8, "days": 1, "grantSkillExp": "craft", "addFact": "遗失的家传玉印物归原主，真伪分明。" },
+              "success": { "text": "验明真品交还苦主，一族祖产得以保全。", "nextStageId": "COMPLETE", "days": 1, "addFact": "家传玉印顺利寻回。" },
+              "failure": { "text": "虽交回真印，路上磕掉一丁点边角，酬银略打折扣。", "nextStageId": "COMPLETE", "moneyDelta": -30, "days": 1 },
+              "crit_failure": { "text": "一时走眼竟把滑石仿品交了上去，事后被戳穿颜面扫地。", "nextStageId": "FAIL", "reputationDelta": -10, "days": 1, "addFact": "寻回的玉印竟是赝品，苦主痛失祖产。" }
+            }
+          },
+          {
+            "id": "s3_sense",
+            "label": "设局甩开巷口截胡眼线，安全送印上门",
+            "attribute": "mind",
+            "skill": "perception",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你调包空匣骗走尾随者，堂堂正正将真印送到，赢得满堂喝彩。", "nextStageId": "COMPLETE", "moneyDelta": 35, "reputationDelta": 10, "days": 1, "grantSkillExp": "perception", "addFact": "智破半途截胡之局，完璧归赵。" },
+              "success": { "text": "绕走集市人潮甩掉眼线，顺利交差。", "nextStageId": "COMPLETE", "days": 1 },
+              "failure": { "text": "与尾随者短促推搡挨了一拳，总算护住了玉印。", "nextStageId": "COMPLETE", "hpDelta": -3, "days": 1 },
+              "crit_failure": { "text": "暗巷遭闷棍偷袭，醒来时怀中玉印已不翼而飞。", "nextStageId": "FAIL", "hpDelta": -5, "reputationDelta": -8, "days": 2 }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q_heal",
+    "archetype": "医治",
+    "titleTemplate": "求药赴{target}平息怪疫",
+    "summaryTemplate": "乡中突发寒热怪症，已有数户卧床不起。{giver}听说{target}荒崖生有对症草药，恳请你查清病源并筹药救急。",
+    "hookPreference": ["close_npc", "reputation", "wish"],
+    "rewardMoney": 175,
+    "rewardReputation": 20,
+    "rewardSkill": "medicine",
+    "legacyHookTitle": "未平息的乡间怪疫",
+    "legacyHookSummary": "前人寻药途中身故，乡中寒热怪症仍在蔓延，病患正苦等良方。",
+    "stages": [
+      {
+        "id": "s1",
+        "title": "诊察病源",
+        "description": "病患皆畏寒高烧、舌苔发黑，村口老井水味微涩，众说纷纭甚至有人疑心鬼神作祟。",
+        "locationHint": "current",
+        "options": [
+          {
+            "id": "s1_med",
+            "label": "逐户切脉并查验井水与湿柴霉粮",
+            "attribute": "mind",
+            "skill": "medicine",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你查明是死畜腐水渗入低井所致，立刻封井开出清热解毒验方！", "nextStageId": "s2", "reputationDelta": 6, "days": 1, "grantSkillExp": "medicine" },
+              "success": { "text": "辨明了暑湿秽气之症，开出所需几味主药清单。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "连日近身照料病患自己也沾了些微寒气，好在摸清了症状。", "nextStageId": "s2", "hpDelta": -2, "days": 2 },
+              "crit_failure": { "text": "误判寒热症候耽搁两日，自己也染上低热咳喘，病情更急。", "nextStageId": "s2", "hpDelta": -4, "days": 2 }
+            }
+          },
+          {
+            "id": "s1_lore",
+            "label": "翻检县志与老药铺陈年医案对照前例",
+            "attribute": "mind",
+            "skill": "lore",
+            "difficulty": "easy",
+            "outcomes": {
+              "crit_success": { "text": "你在二十年前县志里找到一模一样的疫病记述与救命奇方！", "nextStageId": "s2", "days": 1, "grantSkillExp": "lore" },
+              "success": { "text": "从旧医案里查到了对症草药的产地与用法。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "纸页残缺耗了两日才勉强凑齐半张药方。", "nextStageId": "s2", "days": 2 },
+              "crit_failure": { "text": "书卷纸灰熏得眼涩头痛，又被恐慌的乡人指责纸上谈兵。", "nextStageId": "s2", "reputationDelta": -5, "days": 2 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "title": "筹药解急",
+        "description": "救命主药「寒溪半夏」只在{target}湿滑岩崖生长，而镇上药商正趁机抬高三倍药价。",
+        "locationHint": "wilderness",
+        "options": [
+          {
+            "id": "s2_climb",
+            "label": "系绳冒雨攀上湿滑崖壁亲采野药",
+            "attribute": "physique",
+            "skill": "survival",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "你稳稳踩住岩缝采满一整背篓上品野药，还顺带挖到几株黄精。", "nextStageId": "s3", "moneyDelta": 30, "days": 1, "grantSkillExp": "survival" },
+              "success": { "text": "冒着细雨采足了救命药草，虽衣衫湿透却未受伤。", "nextStageId": "s3", "days": 1 },
+              "failure": { "text": "岩苔打滑擦伤手臂与膝盖，咬牙背回大半药草。", "nextStageId": "s3", "hpDelta": -4, "days": 2 },
+              "crit_failure": { "text": "攀崖时突遭崖洞野兽惊袭，失足摔落草坡并被迫迎战！", "nextStageId": "s3", "hpDelta": -4, "triggerCombat": { "enemyName": "岩崖独行山豹", "enemyHp": 11, "enemyAttack": 3, "enemyDefense": 12 }, "days": 1 }
+            }
+          },
+          {
+            "id": "s2_trade",
+            "label": "与囤药药商周旋议价，筹措平价成药",
+            "attribute": "charm",
+            "skill": "trade",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你以灾后长久采买与官府追查囤积两头施压，药商只得低价让出整批好药。", "nextStageId": "s3", "days": 1, "grantSkillExp": "trade" },
+              "success": { "text": "垫付 30 钱定金把急需药材尽数运回。", "nextStageId": "s3", "moneyDelta": -30, "days": 1 },
+              "failure": { "text": "药商趁火打劫，你自掏 55 钱才买够分量。", "nextStageId": "s3", "moneyDelta": -55, "days": 1 },
+              "crit_failure": { "text": "买回的竟混着发霉陈药，争执时还被药商伙计推出门外摔伤。", "nextStageId": "s3", "hpDelta": -3, "moneyDelta": -40, "days": 2 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "title": "煎药分施",
+        "description": "大锅药汤已在祠堂支起，焦急的病患家属蜂拥而上争抢药碗，秩序濒临失控。",
+        "locationHint": "current",
+        "options": [
+          {
+            "id": "s3_brew",
+            "label": "按轻重缓急精准配伍，逐一诊治重症病患",
+            "attribute": "mind",
+            "skill": "medicine",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "药到病除，三日内重症尽数退烧，乡人联名送匾并集资厚谢！", "nextStageId": "COMPLETE", "moneyDelta": 40, "reputationDelta": 15, "days": 2, "grantSkillExp": "medicine", "addFact": "寒热怪疫被妙手平息，济世仁名传遍一郡。" },
+              "success": { "text": "连熬两夜守着药锅，疫情终于稳住，众人感激不尽。", "nextStageId": "COMPLETE", "days": 2, "addFact": "乡间怪疫得以控制。" },
+              "failure": { "text": "勉强压住疫情，你却累极染病，休养几日才缓过气。", "nextStageId": "COMPLETE", "hpDelta": -4, "days": 3 },
+              "crit_failure": { "text": "药量失准未能救回两户重症，乡里怨声四起，你也染疾卧床。", "nextStageId": "FAIL", "hpDelta": -5, "reputationDelta": -12, "days": 3, "addFact": "怪疫施药失利，数户亡故，乡里悲恸。" }
+            }
+          },
+          {
+            "id": "s3_order",
+            "label": "高声安抚乡邻，组织老少有序分药并烧艾隔离",
+            "attribute": "charm",
+            "skill": "persuasion",
+            "difficulty": "easy",
+            "outcomes": {
+              "crit_success": { "text": "秩序井然、人人服药，疫气未再扩散半步，威望大增。", "nextStageId": "COMPLETE", "reputationDelta": 12, "days": 2, "grantSkillExp": "persuasion", "addFact": "有识之士组织分药隔离，保全一乡安宁。" },
+              "success": { "text": "稳住了人心，药汤顺利分到每户病榻前。", "nextStageId": "COMPLETE", "days": 2 },
+              "failure": { "text": "混乱中打翻了半锅药汤，虽终究控制住局势却多贴了 25 钱补药。", "nextStageId": "COMPLETE", "moneyDelta": -25, "days": 2 },
+              "crit_failure": { "text": "谣言四起引发哄抢踩踏，药锅被掀翻，疫情彻底失控。", "nextStageId": "FAIL", "hpDelta": -4, "reputationDelta": -10, "days": 2 }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q_vengeance",
+    "archetype": "讨债/复仇",
+    "titleTemplate": "赴{target}清算陈年血债",
+    "summaryTemplate": "{giver}昔年遭叛徒恶霸构陷家破人亡，仇人如今改名换姓藏于{target}放印子钱，请你代为查证清算、讨个了断。",
+    "hookPreference": ["wish", "predecessor", "reputation"],
+    "rewardMoney": 250,
+    "rewardReputation": 10,
+    "rewardSkill": "intimidate",
+    "legacyHookTitle": "未竟的陈年血债",
+    "legacyHookSummary": "前人赴仇人落脚处清算未果反遭横祸，恶霸依然逍遥法外，苦主含恨难平。",
+    "stages": [
+      {
+        "id": "s1",
+        "title": "暗查仇踪",
+        "description": "仇人行事极狡猾，在{target}开了两家赌坊酒肆，平日出入总带护院。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "s1_watch",
+            "label": "混迹茶肆赌坊，摸清仇人作息与落单去处",
+            "attribute": "mind",
+            "skill": "perception",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你发现他每逢初五必独赴城外私宅核对黑账，千载难逢！", "nextStageId": "s2", "days": 1, "grantSkillExp": "perception" },
+              "success": { "text": "耐住性子蹲守一日，查明了仇人夜宿的后院位置。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "在赌坊扮客白输了 25 钱才问出实在落脚点。", "nextStageId": "s2", "moneyDelta": -25, "days": 2 },
+              "crit_failure": { "text": "被赌坊眼线盯上反设套，挨了一顿暗打还损失银钱。", "nextStageId": "s2", "hpDelta": -4, "moneyDelta": -30, "days": 2 }
+            }
+          },
+          {
+            "id": "s1_press",
+            "label": "截住当年曾助纣为虐的落魄帮凶，厉声逼问",
+            "attribute": "charm",
+            "skill": "intimidate",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "帮凶吓得筛糠般全招了，还交出一张藏匿赃契的私宅草图。", "nextStageId": "s2", "days": 1, "grantSkillExp": "intimidate" },
+              "success": { "text": "一番威吓下帮凶道出仇人真名与私宅所在。", "nextStageId": "s2", "days": 1 },
+              "failure": { "text": "帮凶拼命挣扎引来街坊围观，虽问出地点却坏了些名声。", "nextStageId": "s2", "reputationDelta": -5, "days": 2 },
+              "crit_failure": { "text": "帮凶竟藏着短匕反扑，划伤你臂膀后逃去报信！", "nextStageId": "s2", "hpDelta": -4, "days": 2 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "title": "私宅对质",
+        "description": "雨夜私宅烛火摇曳，仇人正对着旧账册算银子，见门扉骤开脸色大变，伸手去摸桌底短刀。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "s2_capture",
+            "label": "箭步上前夺刃擒拿，不给对方呼救之机",
+            "attribute": "physique",
+            "skill": "combat",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "你一脚踹翻案几、反手锁死其咽喉，满屋护院尚在醉梦之中！", "nextStageId": "s3", "days": 1, "grantSkillExp": "combat" },
+              "success": { "text": "短促交手后踢飞其短刀，将仇人死死按在椅上。", "nextStageId": "s3", "hpDelta": -2, "days": 1 },
+              "failure": { "text": "仇人拼死反抗划伤你胸口，总算被你制服。", "nextStageId": "s3", "hpDelta": -5, "days": 1 },
+              "crit_failure": { "text": "仇人拉响暗铃，两名心腹恶仆破门冲入护主！", "nextStageId": "s3", "hpDelta": -3, "triggerCombat": { "enemyName": "仇家恶仆头领", "enemyHp": 13, "enemyAttack": 4, "enemyDefense": 12 }, "days": 1 }
+            }
+          },
+          {
+            "id": "s2_trap",
+            "label": "悄声绕到屏风后截断暗道，令其插翅难飞",
+            "attribute": "agility",
+            "skill": "stealth",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你无声扼住暗门退路，仇人惊骇欲绝束手就擒。", "nextStageId": "s3", "days": 1, "grantSkillExp": "stealth" },
+              "success": { "text": "抢先封死后窗与暗门，逼得仇人不敢妄动。", "nextStageId": "s3", "days": 1 },
+              "failure": { "text": "交错间被对方甩出的烛台砸伤额角，好在终究拦住了人。", "nextStageId": "s3", "hpDelta": -3, "days": 1 },
+              "crit_failure": { "text": "暗道里早伏着带刀护院，迎面撞了个正着！", "nextStageId": "s3", "hpDelta": -4, "triggerCombat": { "enemyName": "私宅暗道护院", "enemyHp": 12, "enemyAttack": 3, "enemyDefense": 12 }, "days": 1 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "title": "恩怨了断",
+        "description": "仇人瘫在地上涕泪横流，既拿得出昔年罪证与地契，又愿奉上私藏的一箱银锭买条活路。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "s3_justice",
+            "label": "逼其画押认罪、追回旧契，五花大绑押交官署公断",
+            "attribute": "charm",
+            "skill": "intimidate",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "恶霸伏法、旧产归还苦主，百姓拍手称快，你大名传扬郡县！", "nextStageId": "COMPLETE", "reputationDelta": 16, "days": 1, "grantSkillExp": "intimidate", "addFact": "多年血债得以昭雪，恶霸押交官署伏法。" },
+              "success": { "text": "取回旧契并将仇人送官收押，苦主含泪拜谢。", "nextStageId": "COMPLETE", "reputationDelta": 8, "days": 1, "addFact": "昔年恶霸伏法，陈年旧怨了结。" },
+              "failure": { "text": "押送途中对方爪牙拦路劫人，虽追回旧契却让主犯逃脱，你亦挂彩。", "nextStageId": "COMPLETE", "hpDelta": -4, "moneyDelta": -30, "days": 2, "addFact": "旧契虽追回，恶霸却趁乱脱逃。" },
+              "crit_failure": { "text": "仇人在衙门早有靠山，反咬你私闯民宅，你险些身陷囹圄，狼狈逃离。", "nextStageId": "FAIL", "hpDelta": -5, "reputationDelta": -12, "days": 2, "addFact": "清算血债反遭权势反噬，公道未伸。" }
+            }
+          },
+          {
+            "id": "s3_extort",
+            "label": "夺走旧契与 150 钱买命银，放其滚出本郡永不许归",
+            "attribute": "charm",
+            "skill": "trade",
+            "difficulty": "easy",
+            "outcomes": {
+              "crit_success": { "text": "你既拿回旧契向苦主交差，又独吞 150 钱巨款，仇人连夜逃亡。", "nextStageId": "COMPLETE", "moneyDelta": 150, "reputationDelta": -8, "days": 1, "addFact": "恶霸散财买命仓皇遁走，旧契重归苦主。" },
+              "success": { "text": "收下 100 钱买命银与旧契了结此事，只是坊间颇多非议。", "nextStageId": "COMPLETE", "moneyDelta": 100, "reputationDelta": -12, "days": 1 },
+              "failure": { "text": "苦主得知你放走仇人怒不可遏，拒付尾款并斥你见利忘义。", "nextStageId": "FAIL", "moneyDelta": 50, "reputationDelta": -18, "days": 1 },
+              "crit_failure": { "text": "取银箱时遭对方藏在箱底的毒蒺藜暗算，仇人趁机夺门而逃！", "nextStageId": "FAIL", "hpDelta": -6, "reputationDelta": -14, "days": 1 }
+            }
+          }
+        ]
+      }
+    ]
   }
 ]
