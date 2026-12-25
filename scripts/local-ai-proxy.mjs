@@ -1,13 +1,25 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
 const HOST = '127.0.0.1'; // Strictly loopback only — never expose proxy to LAN!
 const PORT = Number(process.env.PORT || 4173);
+const SHOULD_OPEN = process.argv.includes('--open');
 const ALLOWED_SUFFIXES = new Set(['/chat/completions', '/models']);
+
+function openInBrowser(url) {
+  if (process.platform === 'win32') {
+    spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+  } else if (process.platform === 'darwin') {
+    spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+  } else {
+    spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+  }
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -124,6 +136,24 @@ const server = http.createServer((req, res) => {
   handleStatic(req, res);
 });
 
+server.on('error', (err) => {
+  const url = `http://${HOST}:${PORT}`;
+  if (err && err.code === 'EADDRINUSE') {
+    console.log(`[big_world_text] 服务已在运行：${url}`);
+    if (SHOULD_OPEN) {
+      openInBrowser(url);
+    }
+    process.exit(0);
+  }
+  console.error('[big_world_text] 启动失败：', err);
+  process.exit(1);
+});
+
 server.listen(PORT, HOST, () => {
-  console.log(`[big_world_text] 本地预览与 AI 代理已启动：http://${HOST}:${PORT}（仅限本机访问）`);
+  const url = `http://${HOST}:${PORT}`;
+  console.log(`[big_world_text] 本地预览与 AI 代理已启动：${url}（仅限本机访问）`);
+  console.log('[big_world_text] 关闭此窗口即可停止游戏服务。');
+  if (SHOULD_OPEN) {
+    openInBrowser(url);
+  }
 });
