@@ -90,14 +90,87 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
         ? `此世已历 ${save.biographies.length} 代先人。`
         : '此世初启，尚无陈年旧史。';
 
+  // Collect up to 4 most relevant group cards (local first, then edited/faction cards)
+  const presentGroupIds = new Set<string>();
+  for (const c of Object.values(save.characters)) {
+    if (c.status === 'alive' && c.locationId === loc.id && c.groupIds) {
+      for (const gid of c.groupIds) presentGroupIds.add(gid);
+    }
+  }
+  const relevantGroupCards = [...(save.groupCards ?? [])]
+    .sort((a, b) => {
+      const score = (g: typeof a) =>
+        (g.locationId === loc.id ? 6 : 0) +
+        (presentGroupIds.has(g.id) ? 5 : 0) +
+        (g.userEdited ? 4 : 0) +
+        (g.source === 'encounter' ? 2 : 0);
+      return score(b) - score(a);
+    })
+    .slice(0, 4)
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      sharedTraits: g.sharedTraits.slice(0, 4),
+      description: g.description.slice(0, 110),
+      attitudeNote: g.attitudeNote?.slice(0, 70),
+    }));
+
+  // Collect up to 6 personal trait cards relevant to the player or present NPCs
+  const presentIds = new Set<string>([
+    ...(pc ? [pc.id] : []),
+    ...presentNpcs.map((n) => n.id),
+  ]);
+  const relevantTraitCards = [...(save.traitCards ?? [])]
+    .filter((t) => !t.characterId || presentIds.has(t.characterId))
+    .sort((a, b) => {
+      const score = (t: typeof a) =>
+        (t.characterId === pc?.id ? 6 : t.characterId ? 4 : 1) + (t.userEdited ? 3 : 0);
+      return score(b) - score(a);
+    })
+    .slice(0, 6)
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      characterName: t.characterName,
+      summary: t.summary.slice(0, 60),
+      behaviorGuide: t.behaviorGuide.slice(0, 100),
+    }));
+
+  // Collect up to 5 key NPCs
+  const locNameMap = new Map(save.map.locations.map((l) => [l.id, l.name]));
+  const keyNpcHighlights = Object.values(save.characters)
+    .filter((c) => c.status === 'alive' && c.isKeyNpc)
+    .slice(0, 5)
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      occupation: c.occupation,
+      locationName: locNameMap.get(c.locationId) ?? '外地',
+      traits: c.traits.slice(0, 3),
+      goal: c.goal,
+    }));
+
+  const directives = save.storyDirectives;
+  const longBackgroundExcerpt = directives?.longBackground
+    ? directives.longBackground.slice(0, 420)
+    : undefined;
+
   return {
     eraName: pack.name,
-    styleTone: pack.styleGuide.tone,
+    styleTone: directives?.toneOverride || pack.styleGuide.tone,
     supernatural: save.supernatural,
     worldTitle: save.worldTitle,
     worldSummary: save.worldSummary,
-    factions: save.factions.slice(0, 6),
+    longBackgroundExcerpt,
+    collectiveEthos: directives?.collectiveEthos || undefined,
+    toneOverride: directives?.toneOverride,
+    centralConflict: directives?.centralConflict,
+    narrativeTaboos: directives?.narrativeTaboos,
+    factions: save.factions.slice(0, 8),
     customs: save.customs,
+    relevantGroupCards,
+    relevantTraitCards,
+    keyNpcHighlights,
     year: save.year,
     seasonLabel: SEASON_LABELS[save.season],
     generation: save.generation,

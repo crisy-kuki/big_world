@@ -73,6 +73,8 @@ function makeMinimalSave(seed = 'seed-alpha'): WorldSave {
     worldSummary: '测试',
     factions: [],
     customs: '礼法',
+    groupCards: [],
+    traitCards: [],
     chaos: 'peaceful',
     supernatural: 'none',
     year: 116,

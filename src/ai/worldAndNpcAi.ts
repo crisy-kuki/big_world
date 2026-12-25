@@ -4,6 +4,11 @@ import type { EraPack } from '@/types/era';
 import type { QuestOffer } from '@/types/scene';
 import type { LegendEntry, WorldFact, WorldSave } from '@/types/world';
 import { buildAiContextSlice } from '@/engine/contextBuilder';
+import {
+  discoverEncounterGroupCard,
+  upsertGroupCard,
+  upsertTraitCard,
+} from '@/engine/codexEngine';
 import { allocateId, appendEventLog, appendNarrative } from '@/engine/eventLog';
 import { isAiReady } from './aiConfigStore';
 import { runValidatedJsonTask } from './aiGuard';
@@ -16,11 +21,31 @@ const worldExpandSchema = z.object({
   rumors: z.array(z.string().min(6).max(100)).min(1).max(2),
 });
 
+const traitCardPayloadSchema = z.object({
+  name: z.string().min(2).max(12),
+  summary: z.string().min(4).max(60),
+  behaviorGuide: z.string().min(6).max(120),
+});
+
+const groupCardPayloadSchema = z.object({
+  name: z.string().min(2).max(20),
+  sharedTraits: z.array(z.string().min(2).max(10)).min(1).max(4),
+  description: z.string().min(8).max(140),
+  attitudeNote: z.string().max(80).optional(),
+});
+
 const npcEnrichSchema = z.object({
   appearance: z.string().min(4).max(60),
-  traits: z.array(z.string().min(2).max(8)).min(1).max(3),
+  traits: z.array(z.string().min(2).max(12)).min(1).max(3),
   goal: z.string().min(4).max(50),
   secret: z.string().min(4).max(70),
+  traitCards: z.array(traitCardPayloadSchema).max(3).optional(),
+  newGroupCard: groupCardPayloadSchema.optional(),
+});
+
+const encounterGroupAiSchema = z.object({
+  group: groupCardPayloadSchema,
+  personalTrait: traitCardPayloadSchema,
 });
 
 const questPolishSchema = z.object({
@@ -128,6 +153,16 @@ export async function expandWorldSetupWithAi(
       legends: [...nextSave.legends, ...addedLegends],
     };
 
+    for (const extraFac of res.data.extraFactions) {
+      nextSave = upsertGroupCard(nextSave, {
+        name: extraFac,
+        locationId: firstLocId,
+        sharedTraits: nextSave.storyDirectives?.commonTraits.slice(0, 3) ?? ['地方自成一派'],
+        description: `开局活跃于此地的地方势力「${extraFac}」，${res.data.customsNote || '颇具影响'}。`,
+        source: 'ai',
+      }).save;
+    }
+
     nextSave = appendEventLog(nextSave, {
       type: 'ai_world_expanded',
       summary: `AI 扩写了地方风俗与 ${res.data.rumors.length} 条开局传闻`,
@@ -150,7 +185,11 @@ export async function expandWorldSetupWithAi(
         { signal: opts.signal, fetchImpl: opts.fetchImpl, maxTokens: 320 },
       );
       if (streamedIntro.trim().length >= 16) {
-        // Keep decorative AI chronicle in narrativeLog only; never pollute truth worldSummary
+        // Keep decorative AI chronicle in narrativeLog + display field only; never pollute truth worldSummary
+        nextSave = {
+          ...nextSave,
+          aiOpeningChronicle: streamedIntro.trim(),
+        };
         nextSave = appendNarrative(nextSave, 'narration', `【开篇风物志】${streamedIntro.trim()}`);
       }
     } catch {
@@ -170,11 +209,18 @@ export interface NpcEnrichedFields {
   traits: string[];
   goal: string;
   secret: string;
+  traitCards?: Array<{ name: string; summary: string; behaviorGuide: string }>;
+  newGroupCard?: {
+    name: string;
+    sharedTraits: string[];
+    description: string;
+    attitudeNote?: string;
+  };
 }
 
 /**
- * Safely merges only the 4 descriptive fields onto the LATEST character snapshot
- * and appends the `ai_npc_enriched` eventLog entry, preventing stale-overwrite
+ * Safely merges only the descriptive fields + generated trait/group cards onto the LATEST
+ * character snapshot and appends the `ai_npc_enriched` eventLog entry, preventing stale-overwrite
  * of affinity/location/HP changes that happened while the async AI call was in flight.
  */
 export function applyNpcEnrichmentToLatestSave(
@@ -189,25 +235,55 @@ export function applyNpcEnrichmentToLatestSave(
   );
   if (alreadyLogged) return latestSave;
 
-  const mergedSave: WorldSave = {
-    ...latestSave,
+  let nextSave = latestSave;
+  let nextGroupIds = latestNpc.groupIds ? [...latestNpc.groupIds] : [];
+
+  if (fields.newGroupCard) {
+    const grpRes = upsertGroupCard(nextSave, {
+      name: fields.newGroupCard.name,
+      locationId: latestNpc.locationId,
+      sharedTraits: fields.newGroupCard.sharedTraits,
+      description: fields.newGroupCard.description,
+      attitudeNote: fields.newGroupCard.attitudeNote,
+      source: 'ai',
+    });
+    nextSave = grpRes.save;
+    if (!nextGroupIds.includes(grpRes.card.id)) {
+      nextGroupIds.push(grpRes.card.id);
+    }
+  }
+
+  nextSave = {
+    ...nextSave,
     characters: {
-      ...latestSave.characters,
+      ...nextSave.characters,
       [npcId]: {
-        ...latestNpc,
+        ...nextSave.characters[npcId],
         appearance: fields.appearance,
         traits: fields.traits,
         goal: fields.goal,
         secret: fields.secret,
+        groupIds: nextGroupIds.length > 0 ? nextGroupIds : latestNpc.groupIds,
       },
     },
   };
 
-  return appendEventLog(mergedSave, {
+  for (const tc of fields.traitCards ?? []) {
+    nextSave = upsertTraitCard(nextSave, {
+      name: tc.name,
+      characterId: npcId,
+      characterName: latestNpc.name,
+      summary: tc.summary,
+      behaviorGuide: tc.behaviorGuide,
+      source: 'ai',
+    }).save;
+  }
+
+  return appendEventLog(nextSave, {
     type: 'ai_npc_enriched',
     actorId: npcId,
     locationId: latestNpc.locationId,
-    summary: `AI 补全了【${latestNpc.name}】的人物外貌与隐秘`,
+    summary: `AI 补全了【${latestNpc.name}】的人物外貌、特质卡片与隐秘`,
   });
 }
 
@@ -238,20 +314,22 @@ export async function enrichNpcWithAi(
         content: [
           formatSliceBrief(slice),
           '',
-          `请为人物「${npc.name}」（${npc.gender === 'male' ? '男' : '女'}，${save.year - npc.birthYear}岁，营生：${npc.occupation}）补全写实人物志，只返回 JSON：`,
-          `{"appearance":"一句话外貌描写(<=35字)","traits":["性格1","性格2"],"goal":"当下所图(<=25字)","secret":"藏在心底的一个秘密(<=35字)"}`,
+          `请为人物「${npc.name}」（${npc.gender === 'male' ? '男' : '女'}，${save.year - npc.birthYear}岁，营生：${npc.occupation}）补全写实人物志，并为他生成对应的个人特质描述卡（若他归属某个新特色群体可附带 newGroupCard），只返回 JSON：`,
+          `{"appearance":"一句话外貌描写(<=35字)","traits":["性格1","性格2"],"goal":"当下所图(<=25字)","secret":"藏在心底的一个秘密(<=35字)","traitCards":[{"name":"特质名","summary":"一句概括","behaviorGuide":"说话方式与行事底线"}]}`,
         ].join('\n'),
       },
     ],
     schema: npcEnrichSchema,
-    fallback: () => ({
+    fallback: (): z.infer<typeof npcEnrichSchema> => ({
       appearance: npc.appearance,
       traits: npc.traits,
       goal: npc.goal,
       secret: npc.secret,
+      traitCards: undefined,
+      newGroupCard: undefined,
     }),
     retries: 1,
-    requestOpts: { ...opts, maxTokens: 260 },
+    requestOpts: { ...opts, maxTokens: 380 },
   });
 
   if (res.usedFallback) {
@@ -263,10 +341,114 @@ export async function enrichNpcWithAi(
     traits: res.data.traits,
     goal: res.data.goal,
     secret: res.data.secret,
+    traitCards: res.data.traitCards,
+    newGroupCard: res.data.newGroupCard,
   };
 
   const nextSave = applyNpcEnrichmentToLatestSave(save, npc.id, enrichedFields);
   return { save: nextSave, enrichedFields, usedFallback: false };
+}
+
+export async function generateEncounterGroupWithAi(
+  save: WorldSave,
+  locationId: string,
+  pack: EraPack,
+  config: AiConfig,
+  opts?: ClientRequestOptions,
+): Promise<{ save: WorldSave; usedFallback: boolean; fallbackReason?: string }> {
+  const loc = save.map.locations.find((l) => l.id === locationId);
+  if (!loc) return { save, usedFallback: true };
+
+  if (!isAiReady(config)) {
+    const res = discoverEncounterGroupCard(save, locationId);
+    return { save: res.save, usedFallback: true, fallbackReason: 'AI 未启用，已用本地模板生成新群体卡片' };
+  }
+
+  const slice = buildAiContextSlice(save, pack);
+  const existingNames = new Set((save.groupCards ?? []).map((g) => g.name));
+
+  const res = await runValidatedJsonTask({
+    config,
+    messages: [
+      { role: 'system', content: buildBaseSystemPrompt(slice) },
+      {
+        role: 'user',
+        content: [
+          formatSliceBrief(slice),
+          '',
+          `玩家正在「${loc.name}」（${loc.description}）游历，请构思一个此前尚未收录的当地新群体及其群体特征卡，以及该群体中常见的 1 项特色个人特质卡（切勿与已有群体重名：${Array.from(existingNames).join('、') || '无'}），只返回 JSON：`,
+          '{"group":{"name":"新群体名","sharedTraits":["共同特征1","共同特征2"],"description":"习俗、规矩与处事风格","attitudeNote":"对外来者的态度"},"personalTrait":{"name":"特色个人特质名","summary":"一句话概括","behaviorGuide":"说话语气、行事偏好与底线"}}',
+        ].join('\n'),
+      },
+    ],
+    schema: encounterGroupAiSchema,
+    ruleCheck: (d) => (existingNames.has(d.group.name.trim()) ? '群体名称与已有群体重复，请换一个新群体' : null),
+    fallback: () => ({
+      group: {
+        name: `${loc.name}行脚客帮`,
+        sharedTraits: ['抱团护短', '消息灵通'],
+        description: `常年往来于${loc.name}一带的行商与脚夫小圈子，对外人颇有戒心但重诺。`,
+        attitudeNote: '讲信用、出手大方则易于结交。',
+      },
+      personalTrait: {
+        name: '行脚老练',
+        summary: '常年在外奔波养成的识人眼力。',
+        behaviorGuide: '落脚先看门窗与茶水，说话留三分余地，轻易不露财。',
+      },
+    }),
+    retries: 1,
+    requestOpts: { ...opts, maxTokens: 380 },
+  });
+
+  if (res.usedFallback) {
+    const tplRes = discoverEncounterGroupCard(save, locationId);
+    return { save: tplRes.save, usedFallback: true, fallbackReason: res.fallbackReason };
+  }
+
+  const grpRes = upsertGroupCard(save, {
+    name: res.data.group.name,
+    locationId: loc.id,
+    locationName: loc.name,
+    sharedTraits: res.data.group.sharedTraits,
+    description: res.data.group.description,
+    attitudeNote: res.data.group.attitudeNote,
+    source: 'ai',
+  });
+  let nextSave = grpRes.save;
+
+  const localNpc = Object.values(nextSave.characters).find(
+    (c) => c.status === 'alive' && !c.isPlayerControlled && c.locationId === loc.id,
+  );
+  if (localNpc) {
+    nextSave = {
+      ...nextSave,
+      characters: {
+        ...nextSave.characters,
+        [localNpc.id]: {
+          ...localNpc,
+          groupIds: Array.from(new Set([...(localNpc.groupIds ?? []), grpRes.card.id])),
+        },
+      },
+    };
+  }
+
+  const traitRes = upsertTraitCard(nextSave, {
+    name: res.data.personalTrait.name,
+    characterId: localNpc?.id,
+    characterName: localNpc?.name,
+    summary: res.data.personalTrait.summary,
+    behaviorGuide: res.data.personalTrait.behaviorGuide,
+    source: 'ai',
+  });
+  nextSave = traitRes.save;
+
+  nextSave = appendNarrative(
+    nextSave,
+    'event',
+    `【发现新群体与特质卡片】在${loc.name}结识了「${grpRes.card.name}」（共同特征：${grpRes.card.sharedTraits.join('、')}），并收录个人特质「${traitRes.card.name}」。可在顶部「世界书 / 卡片」查看或修改。`,
+  );
+
+  return { save: nextSave, usedFallback: false };
 }
 
 export async function polishQuestOffersWithAi(

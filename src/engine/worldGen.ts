@@ -2,13 +2,20 @@ import type { Attributes, Character, Gender, Skills, SocialClass } from '@/types
 import type { EraPack, WorldCreationConfig } from '@/types/era';
 import type {
   Building,
+  GroupCard,
   LocationNode,
+  PersonalTraitCard,
   RoadEdge,
   RngState,
+  StoryDirectives,
   WorldFact,
   WorldMap,
   WorldSave,
 } from '@/types/world';
+import {
+  buildDefaultFactionGroupCard,
+  buildDefaultTraitCardContent,
+} from './codexEngine';
 import {
   BASELINE,
   computeMaxHp,
@@ -241,6 +248,7 @@ export function createGeneratedNpc(
     age?: number;
     socialClass?: SocialClass;
     depth?: 'full' | 'shallow';
+    commonTraits?: string[];
   },
 ): { npc: Character; rng: RngState } {
   let r = rng;
@@ -300,7 +308,18 @@ export function createGeneratedNpc(
 
   let trait1: string;
   let trait2: string;
-  [trait1, r] = pickOne(r, pack.traits);
+  const commonPool = options?.commonTraits?.filter((t) => t.trim().length > 0) ?? [];
+  if (commonPool.length > 0) {
+    let useCommonRoll: number;
+    [useCommonRoll, r] = nextInt(r, 1, 100);
+    if (useCommonRoll <= 55) {
+      [trait1, r] = pickOne(r, commonPool);
+    } else {
+      [trait1, r] = pickOne(r, pack.traits);
+    }
+  } else {
+    [trait1, r] = pickOne(r, pack.traits);
+  }
   [trait2, r] = pickOne(r, pack.traits);
   const traits = trait1 === trait2 ? [trait1] : [trait1, trait2];
 
@@ -385,6 +404,26 @@ export function createWorld(config: WorldCreationConfig, pack: EraPack): WorldSa
     ? `${preset.summary}\n【自定义背景】${custom.premise.trim()}`
     : preset.summary;
 
+  const commonTraits = (custom?.commonTraits ?? []).map((t) => t.trim()).filter(Boolean);
+  const hasDirectives =
+    Boolean(custom?.longBackground?.trim()) ||
+    Boolean(custom?.collectiveEthos?.trim()) ||
+    commonTraits.length > 0 ||
+    Boolean(custom?.toneOverride?.trim()) ||
+    Boolean(custom?.centralConflict?.trim()) ||
+    Boolean(custom?.narrativeTaboos?.trim());
+
+  const storyDirectives: StoryDirectives | undefined = hasDirectives
+    ? {
+        longBackground: custom?.longBackground?.trim() ?? '',
+        collectiveEthos: custom?.collectiveEthos?.trim() ?? '',
+        commonTraits,
+        toneOverride: custom?.toneOverride?.trim() || undefined,
+        centralConflict: custom?.centralConflict?.trim() || undefined,
+        narrativeTaboos: custom?.narrativeTaboos?.trim() || undefined,
+      }
+    : undefined;
+
   const mapResult = generateWorldMap(regionName, pack, rng);
   rng = mapResult.rng;
 
@@ -392,12 +431,129 @@ export function createWorld(config: WorldCreationConfig, pack: EraPack): WorldSa
   const characters: Record<string, Character> = {};
   let nextIdCounter = 1;
 
+  // Build initial editable GroupCards for every faction
+  const groupCards: GroupCard[] = factions.map((facName, idx) => {
+    const loc = settlements[idx % settlements.length];
+    return buildDefaultFactionGroupCard(
+      `grp_${nextIdCounter++}`,
+      facName,
+      pack.startYear,
+      customs,
+      commonTraits,
+      loc?.id,
+      loc?.name,
+    );
+  });
+  const traitCards: PersonalTraitCard[] = [];
+
   for (let i = 0; i < BASELINE.initialCoreNpcCount; i++) {
     const loc = settlements[i % settlements.length];
     const id = `npc_${nextIdCounter++}`;
-    const created = createGeneratedNpc(id, pack, pack.startYear, loc.id, rng, { depth: 'full' });
+    const created = createGeneratedNpc(id, pack, pack.startYear, loc.id, rng, {
+      depth: 'full',
+      commonTraits,
+    });
     rng = created.rng;
     characters[id] = created.npc;
+  }
+
+  // Spawn player-authored Key NPCs as real interactive core characters with trait/group cards
+  for (const keyNpc of custom?.keyNpcs ?? []) {
+    const trimmedName = keyNpc.name.trim();
+    if (!trimmedName) continue;
+    const targetLoc =
+      settlements.find((s) => s.kind === keyNpc.locationHint) ?? settlements[0];
+    const id = `npc_key_${nextIdCounter++}`;
+    const keyTraits = keyNpc.traits.map((t) => t.trim()).filter(Boolean);
+    const resolvedTraits = keyTraits.length > 0 ? keyTraits.slice(0, 4) : ['沉稳'];
+
+    let groupIds: string[] | undefined;
+    const grpName = keyNpc.groupName?.trim();
+    if (grpName) {
+      let existingGrp = groupCards.find((g) => g.name === grpName);
+      if (!existingGrp) {
+        existingGrp = buildDefaultFactionGroupCard(
+          `grp_${nextIdCounter++}`,
+          grpName,
+          pack.startYear,
+          customs,
+          commonTraits,
+          targetLoc.id,
+          targetLoc.name,
+        );
+        groupCards.push(existingGrp);
+        if (!factions.includes(grpName)) factions.push(grpName);
+      }
+      groupIds = [existingGrp.id];
+    }
+
+    const physique = keyNpc.socialClass === 'gentry' || keyNpc.socialClass === 'scholar' ? 0 : 1;
+    const maxHp = computeMaxHp(physique, []);
+    const skills = createEmptySkills();
+    skills.persuasion = 1;
+    skills.perception = 1;
+    if (keyNpc.socialClass === 'merchant') skills.trade = 2;
+    else if (keyNpc.socialClass === 'scholar') skills.lore = 2;
+    else if (keyNpc.socialClass === 'artisan') skills.craft = 2;
+    else skills.combat = 1;
+
+    characters[id] = {
+      id,
+      name: trimmedName,
+      gender: keyNpc.gender,
+      birthYear: pack.startYear - Math.max(14, Math.min(85, keyNpc.age || 30)),
+      appearance: keyNpc.appearance.trim() || '气度不凡，眉宇间似有城府。',
+      family: { parentIds: [], siblingIds: [], childIds: [] },
+      socialClass: keyNpc.socialClass,
+      homeLocationId: targetLoc.id,
+      locationId: targetLoc.id,
+      occupation: keyNpc.occupation.trim() || '地方名士',
+      attributes: {
+        physique,
+        agility: 1,
+        mind: 2,
+        charm: 2,
+      },
+      skills,
+      skillProgress: {},
+      hp: maxHp,
+      maxHp,
+      conditions: [],
+      traits: resolvedTraits,
+      goal: keyNpc.goal.trim() || '在此乱局中守住根基。',
+      secret: keyNpc.secret.trim() || '背地里牵涉一桩旧年隐秘。',
+      relationships: [],
+      inventory: [],
+      money: STARTING_MONEY_BY_CLASS[keyNpc.socialClass] + 40,
+      reputation: 15,
+      fatePoints: 0,
+      trouble:
+        SOCIAL_CLASS_POWER[keyNpc.socialClass] >= 4
+          ? {
+              kind: 'secret',
+              summary: `身系重责与旧秘（${keyNpc.secret.trim() || '外人难知其底细'}），暗敌环伺。`,
+            }
+          : undefined,
+      status: 'alive',
+      depth: 'full',
+      isPlayerControlled: false,
+      isKeyNpc: true,
+      groupIds,
+    };
+
+    for (const tr of resolvedTraits) {
+      const defaults = buildDefaultTraitCardContent(tr, trimmedName);
+      traitCards.push({
+        id: `trt_${nextIdCounter++}`,
+        name: tr,
+        characterId: id,
+        characterName: trimmedName,
+        summary: defaults.summary,
+        behaviorGuide: defaults.behaviorGuide,
+        discoveredYear: pack.startYear,
+        source: 'world_setup',
+      });
+    }
   }
 
   // Link some initial acquaintances within same settlement
@@ -448,6 +604,9 @@ export function createWorld(config: WorldCreationConfig, pack: EraPack): WorldSa
     factions,
     customs,
     customBackground: custom,
+    storyDirectives,
+    groupCards,
+    traitCards,
     chaos: config.chaos,
     supernatural: 'none',
     year: pack.startYear,

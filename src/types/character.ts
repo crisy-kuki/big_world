@@ -130,5 +130,7 @@ export interface Character {
   deathInfo?: DeathInfo;
   depth: 'full' | 'shallow';
   isPlayerControlled: boolean;
+  isKeyNpc?: boolean;
+  groupIds?: string[];
   generation?: number;
 }

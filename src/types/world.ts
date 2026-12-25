@@ -198,11 +198,67 @@ export interface NarrativeEntry {
   text: string;
 }
 
+export interface KeyNpcInput {
+  id?: string;
+  name: string;
+  gender: 'male' | 'female';
+  age: number;
+  socialClass: SocialClass;
+  occupation: string;
+  locationHint: 'city' | 'town' | 'village';
+  appearance: string;
+  traits: string[];
+  goal: string;
+  secret: string;
+  groupName?: string;
+}
+
+export interface StoryDirectives {
+  longBackground: string;
+  collectiveEthos: string;
+  commonTraits: string[];
+  toneOverride?: string;
+  centralConflict?: string;
+  narrativeTaboos?: string;
+}
+
+export interface GroupCard {
+  id: string;
+  name: string;
+  locationId?: string;
+  locationName?: string;
+  sharedTraits: string[];
+  description: string;
+  attitudeNote?: string;
+  discoveredYear: number;
+  source: 'world_setup' | 'encounter' | 'ai' | 'player';
+  userEdited?: boolean;
+}
+
+export interface PersonalTraitCard {
+  id: string;
+  name: string;
+  characterId?: string;
+  characterName?: string;
+  summary: string;
+  behaviorGuide: string;
+  discoveredYear: number;
+  source: 'world_setup' | 'encounter' | 'ai' | 'player';
+  userEdited?: boolean;
+}
+
 export interface CustomWorldInput {
   premise: string;
+  longBackground?: string;
   dynastyName?: string;
   factions?: string;
   customs?: string;
+  collectiveEthos?: string;
+  commonTraits?: string[];
+  toneOverride?: string;
+  centralConflict?: string;
+  narrativeTaboos?: string;
+  keyNpcs?: KeyNpcInput[];
   rumors?: string[];
 }
 
@@ -288,9 +344,14 @@ export interface WorldSave {
   worldTitle: string;
   presetId: string;
   worldSummary: string;
+  /** Pure display cache for AI-streamed opening chronicle; never fed back as truth */
+  aiOpeningChronicle?: string;
   factions: string[];
   customs: string;
   customBackground?: CustomWorldInput;
+  storyDirectives?: StoryDirectives;
+  groupCards: GroupCard[];
+  traitCards: PersonalTraitCard[];
   chaos: ChaosLevel;
   supernatural: SupernaturalLevel;
   year: number;

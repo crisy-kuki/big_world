@@ -15,11 +15,31 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void;
+  (e: 'open-codex'): void;
 }>();
 
 const tab = ref<'character' | 'relations' | 'quests'>('character');
 const pc = computed(() => props.save.characters[props.save.activeCharacterId]);
 const age = computed(() => (pc.value ? props.save.year - pc.value.birthYear : 0));
+
+const pcTraitCards = computed(() => {
+  if (!pc.value) return [];
+  const all = props.save.traitCards ?? [];
+  return pc.value.traits.map((tName) => {
+    const card = all.find((c) => c.name === tName && (c.characterId === pc.value!.id || !c.characterId));
+    return {
+      name: tName,
+      summary: card?.summary ?? '可在「世界书 / 卡片」补充或修改该特质描述。',
+      behaviorGuide: card?.behaviorGuide ?? '',
+    };
+  });
+});
+
+const groupNameMap = computed(() => {
+  const m = new Map<string, string>();
+  for (const g of props.save.groupCards ?? []) m.set(g.id, g.name);
+  return m;
+});
 
 const attrKeys: AttributeKey[] = ['physique', 'agility', 'mind', 'charm'];
 const skillKeys: SkillKey[] = [
@@ -46,6 +66,11 @@ const relationRows = computed(() => {
         name: target.name,
         occupation: target.occupation,
         status: target.status,
+        isKeyNpc: target.isKeyNpc,
+        traits: target.traits,
+        groupNames: (target.groupIds ?? [])
+          .map((gid) => groupNameMap.value.get(gid))
+          .filter((x): x is string => Boolean(x)),
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
@@ -68,7 +93,23 @@ const relationRows = computed(() => {
         <h3 class="serif" style="margin-top: 0;">
           {{ pc.name }}（{{ age }} 岁 · {{ SOCIAL_CLASS_LABELS[pc.socialClass] }}{{ pc.occupation }}）
         </h3>
-        <p class="muted">{{ pc.appearance }} · 性格：{{ pc.traits.join('、') }}</p>
+        <p class="muted">{{ pc.appearance }}</p>
+
+        <div class="sub-box">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+            <strong>个人特质卡</strong>
+            <button type="button" style="padding: 0.15rem 0.5rem; font-size: 0.78rem;" @click="emit('open-codex')">
+              编辑特质 / 群体卡
+            </button>
+          </div>
+          <div v-for="tc in pcTraitCards" :key="tc.name" style="margin-bottom: 0.35rem; font-size: 0.88rem;">
+            <span class="badge">【{{ tc.name }}】</span>
+            <span style="margin-left: 0.35rem;">{{ tc.summary }}</span>
+            <div v-if="tc.behaviorGuide" class="muted" style="font-size: 0.82rem; margin-top: 0.1rem;">
+              {{ tc.behaviorGuide }}
+            </div>
+          </div>
+        </div>
 
         <div v-if="pc.backgroundCard" class="sub-box">
           <strong>身世卡：{{ pc.backgroundCard.title }}</strong>
@@ -138,7 +179,12 @@ const relationRows = computed(() => {
             <span>
               <strong>{{ r.name }}</strong>（{{ r.occupation }}）
               <span class="badge">{{ r.type }}</span>
+              <span v-if="r.isKeyNpc" class="badge crit_success">关键人物</span>
+              <span v-for="gn in r.groupNames" :key="gn" class="badge">{{ gn }}</span>
               <span v-if="r.status === 'dead'" class="badge crit_failure">已故</span>
+              <div v-if="r.traits.length > 0" class="muted" style="font-size: 0.8rem;">
+                特质：{{ r.traits.join('、') }}
+              </div>
             </span>
             <span>好感 {{ r.affinity }}</span>
           </li>

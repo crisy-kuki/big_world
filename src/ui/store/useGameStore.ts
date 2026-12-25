@@ -15,9 +15,19 @@ import {
   applyNpcEnrichmentToLatestSave,
   enrichNpcWithAi,
   expandWorldSetupWithAi,
+  generateEncounterGroupWithAi,
   polishQuestOffersWithAi,
 } from '@/ai/worldAndNpcAi';
 import { loadAncientEraPack } from '@/data/ancient';
+import {
+  deleteGroupCard,
+  deleteTraitCard,
+  updateStoryDirectives,
+  upsertGroupCard,
+  upsertTraitCard,
+  type GroupCardUpsertInput,
+  type TraitCardUpsertInput,
+} from '@/engine/codexEngine';
 import { dispatchGameCommand } from '@/engine/gameController';
 import { spawnNewborn } from '@/engine/infancy';
 import { buildCurrentScene } from '@/engine/sceneEngine';
@@ -26,7 +36,7 @@ import { saveRepository, type SaveSlotMeta } from '@/storage/saveRepository';
 import type { AiStoredSettings } from '@/types/ai';
 import type { EraPack, WorldCreationConfig } from '@/types/era';
 import type { GameCommand, QuestOffer, SceneView } from '@/types/scene';
-import type { WorldDomain, WorldSave } from '@/types/world';
+import type { StoryDirectives, WorldDomain, WorldSave } from '@/types/world';
 
 const eraPack = ref<EraPack>(loadAncientEraPack());
 const currentSlotId = ref<string>('slot_1');
@@ -41,6 +51,8 @@ const aiNotice = ref<string | null>(null);
 const worldIntroStreaming = ref<boolean>(false);
 const worldIntroStreamText = ref<string>('');
 const freeActionBusy = ref<boolean>(false);
+const codexBusy = ref<boolean>(false);
+const unreadCodexCards = ref<number>(0);
 
 // Scene streaming & stale-guard state
 const sceneStreaming = ref<boolean>(false);
@@ -234,8 +246,15 @@ export function useGameStore() {
     try {
       const prevPhase = worldSave.value.phase;
       const prevLogLen = worldSave.value.narrativeLog.length;
+      const prevCardTotal =
+        (worldSave.value.groupCards?.length ?? 0) + (worldSave.value.traitCards?.length ?? 0);
       const res = dispatchGameCommand(worldSave.value, command, eraPack.value);
       await persist(res.save);
+      const nextCardTotal =
+        (res.save.groupCards?.length ?? 0) + (res.save.traitCards?.length ?? 0);
+      if (nextCardTotal > prevCardTotal) {
+        unreadCodexCards.value += nextCardTotal - prevCardTotal;
+      }
 
       // Silently enrich NPC on first talk if AI is enabled (field-level merge + eventLog persistence)
       if (command.type === 'TALK_NPC' && aiReady.value) {
@@ -491,6 +510,78 @@ export function useGameStore() {
     aiNotice.value = null;
   }
 
+  async function saveGroupCard(input: GroupCardUpsertInput) {
+    if (!worldSave.value) return;
+    errorMessage.value = null;
+    try {
+      const res = upsertGroupCard(worldSave.value, {
+        ...input,
+        userEdited: true,
+        source: input.id ? input.source : 'player',
+      });
+      await persist(res.save);
+    } catch (err) {
+      errorMessage.value = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function removeGroupCard(cardId: string) {
+    if (!worldSave.value) return;
+    await persist(deleteGroupCard(worldSave.value, cardId));
+  }
+
+  async function saveTraitCard(input: TraitCardUpsertInput) {
+    if (!worldSave.value) return;
+    errorMessage.value = null;
+    try {
+      const res = upsertTraitCard(worldSave.value, {
+        ...input,
+        userEdited: true,
+        source: input.id ? input.source : 'player',
+      });
+      await persist(res.save);
+    } catch (err) {
+      errorMessage.value = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function removeTraitCard(cardId: string) {
+    if (!worldSave.value) return;
+    await persist(deleteTraitCard(worldSave.value, cardId));
+  }
+
+  async function saveStoryDirectives(patch: Partial<StoryDirectives>) {
+    if (!worldSave.value) return;
+    await persist(updateStoryDirectives(worldSave.value, patch));
+  }
+
+  async function discoverNewGroupHere() {
+    if (!worldSave.value || !activeCharacter.value || codexBusy.value) return;
+    codexBusy.value = true;
+    errorMessage.value = null;
+    aiNotice.value = null;
+    try {
+      const res = await generateEncounterGroupWithAi(
+        worldSave.value,
+        activeCharacter.value.locationId,
+        eraPack.value,
+        aiConfig.value,
+      );
+      if (res.fallbackReason) {
+        aiNotice.value = res.fallbackReason;
+      }
+      await persist(res.save);
+    } catch (err) {
+      errorMessage.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      codexBusy.value = false;
+    }
+  }
+
+  function clearUnreadCodex() {
+    unreadCodexCards.value = 0;
+  }
+
   function setEraPack(pack: EraPack) {
     eraPack.value = pack;
   }
@@ -513,6 +604,8 @@ export function useGameStore() {
     worldIntroStreamText,
     sceneStreaming,
     freeActionBusy,
+    codexBusy,
+    unreadCodexCards,
     bioStreamMap,
     legendStreamMap,
     updateAiSettings,
@@ -524,6 +617,13 @@ export function useGameStore() {
     cancelFreeAction,
     polishBiographyById,
     polishLegendById,
+    saveGroupCard,
+    removeGroupCard,
+    saveTraitCard,
+    removeTraitCard,
+    saveStoryDirectives,
+    discoverNewGroupHere,
+    clearUnreadCodex,
     loadSlot,
     deleteSlot,
     startNewWorld,

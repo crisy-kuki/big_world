@@ -14,6 +14,7 @@ import CharacterPanels from '@/ui/components/CharacterPanels.vue';
 import LegacyAndSaveModal from '@/ui/components/LegacyAndSaveModal.vue';
 import LocalMapCanvas from '@/ui/components/LocalMapCanvas.vue';
 import RollConfirmBar from '@/ui/components/RollConfirmBar.vue';
+import WorldCodexModal from '@/ui/components/WorldCodexModal.vue';
 import WorldMapCanvas from '@/ui/components/WorldMapCanvas.vue';
 import { useGameStore } from '@/ui/store/useGameStore';
 
@@ -22,6 +23,12 @@ const mapMode = ref<'world' | 'local'>('world');
 const showCharPanel = ref(false);
 const showLegacyModal = ref(false);
 const showAiModal = ref(false);
+const showCodexModal = ref(false);
+
+function openCodex() {
+  store.clearUnreadCodex();
+  showCodexModal.value = true;
+}
 const freeInputText = ref('');
 const logContainerRef = ref<HTMLElement | null>(null);
 
@@ -110,6 +117,12 @@ async function handleAction(action: SceneAction) {
       <div class="top-right">
         <button @click="showAiModal = true">
           AI：{{ store.aiStatusLabel.value }}
+        </button>
+        <button :class="{ gold: store.unreadCodexCards.value > 0 }" @click="openCodex">
+          世界书 / 卡片
+          <span v-if="store.unreadCodexCards.value > 0" class="badge crit_success" style="margin-left: 0.25rem;">
+            +{{ store.unreadCodexCards.value }}
+          </span>
         </button>
         <button @click="showCharPanel = true">角色 / 关系 / 委托</button>
         <button @click="showLegacyModal = true">历代 / 传说 / 存档</button>
@@ -298,7 +311,13 @@ async function handleAction(action: SceneAction) {
       </section>
     </footer>
 
-    <CharacterPanels v-if="showCharPanel" :save="save" @close="showCharPanel = false" />
+    <CharacterPanels
+      v-if="showCharPanel"
+      :save="save"
+      @close="showCharPanel = false"
+      @open-codex="showCharPanel = false; openCodex()"
+    />
+    <WorldCodexModal v-if="showCodexModal" @close="showCodexModal = false" />
     <LegacyAndSaveModal v-if="showLegacyModal" @close="showLegacyModal = false" />
     <AiSettingsModal v-if="showAiModal" @close="showAiModal = false" />
   </div>

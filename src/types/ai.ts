@@ -76,8 +76,35 @@ export interface AiContextSlice {
   supernatural: 'none' | 'low' | 'high';
   worldTitle: string;
   worldSummary: string;
+  longBackgroundExcerpt?: string;
+  collectiveEthos?: string;
+  toneOverride?: string;
+  centralConflict?: string;
+  narrativeTaboos?: string;
   factions: string[];
   customs: string;
+  relevantGroupCards: Array<{
+    id: string;
+    name: string;
+    sharedTraits: string[];
+    description: string;
+    attitudeNote?: string;
+  }>;
+  relevantTraitCards: Array<{
+    id: string;
+    name: string;
+    characterName?: string;
+    summary: string;
+    behaviorGuide: string;
+  }>;
+  keyNpcHighlights: Array<{
+    id: string;
+    name: string;
+    occupation: string;
+    locationName: string;
+    traits: string[];
+    goal: string;
+  }>;
   year: number;
   seasonLabel: string;
   generation: number;

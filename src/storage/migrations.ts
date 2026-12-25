@@ -76,6 +76,9 @@ const worldSaveSchema = z
     traces: z.array(z.record(z.unknown())),
     legends: z.array(z.record(z.unknown())),
     biographies: z.array(z.record(z.unknown())),
+    groupCards: z.array(z.record(z.unknown())).optional(),
+    traitCards: z.array(z.record(z.unknown())).optional(),
+    storyDirectives: z.record(z.unknown()).optional(),
     eventLog: z.array(z.record(z.unknown())),
     narrativeLog: z.array(z.record(z.unknown())),
     storyteller: z.object({
@@ -131,5 +134,11 @@ export function migrateSave(raw: unknown): WorldSave {
     throw new Error(`存档字段校验失败（${path}）：${firstIssue?.message ?? '结构不完整'}`);
   }
 
-  return parsed.data as unknown as WorldSave;
+  const normalized = {
+    ...parsed.data,
+    groupCards: Array.isArray(parsed.data.groupCards) ? parsed.data.groupCards : [],
+    traitCards: Array.isArray(parsed.data.traitCards) ? parsed.data.traitCards : [],
+  };
+
+  return normalized as unknown as WorldSave;
 }

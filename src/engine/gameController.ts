@@ -1,6 +1,7 @@
 import type { EraPack } from '@/types/era';
 import type { GameCommand, SceneView } from '@/types/scene';
 import type { WorldSave } from '@/types/world';
+import { discoverEncounterGroupCard, ensureCharacterTraitCards } from './codexEngine';
 import {
   chooseReincarnate,
   chooseTakeover,
@@ -51,6 +52,9 @@ export function dispatchGameCommand(
 
     case 'INFANCY_SKIP':
       nextSave = skipInfancy(save, pack);
+      if (nextSave.phase === 'adult') {
+        nextSave = ensureCharacterTraitCards(nextSave, nextSave.activeCharacterId, 'world_setup');
+      }
       break;
 
     case 'RESOLVE_PENDING_ROLL': {
@@ -58,6 +62,9 @@ export function dispatchGameCommand(
       if (!pending) throw new Error('当前没有待确认的掷骰。');
       if (pending.purpose === 'infancy') {
         nextSave = commitInfancyRoll(save, command.rollId, command.decision, pack).save;
+        if (nextSave.phase === 'adult') {
+          nextSave = ensureCharacterTraitCards(nextSave, nextSave.activeCharacterId, 'world_setup');
+        }
       } else if (pending.purpose === 'quest') {
         const res = commitQuestRoll(save, command.rollId, command.decision, pack);
         nextSave = res.save;
@@ -84,10 +91,12 @@ export function dispatchGameCommand(
 
     case 'TRAVEL':
       nextSave = travelToLocation(save, command.destLocationId, pack);
+      nextSave = discoverEncounterGroupCard(nextSave, command.destLocationId).save;
       break;
 
     case 'TALK_NPC':
       nextSave = talkToNpc(save, command.npcId, command.intent, pack);
+      nextSave = ensureCharacterTraitCards(nextSave, command.npcId, 'encounter');
       break;
 
     case 'INTERACT_BUILDING':

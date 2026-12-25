@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import {
+  exportWorldBlueprintJson,
+  parseWorldBlueprintJson,
+} from '@/engine/codexEngine';
+import { SOCIAL_CLASS_LABELS } from '@/engine/constants';
 import AiSettingsModal from '@/ui/components/AiSettingsModal.vue';
 import { useGameStore } from '@/ui/store/useGameStore';
-import type { ChaosLevel } from '@/types/world';
+import type { SocialClass } from '@/types/character';
+import type { ChaosLevel, KeyNpcInput } from '@/types/world';
 
 const store = useGameStore();
 const showAiModal = ref(false);
@@ -14,11 +20,42 @@ const seed = ref(`dashishu-${Math.floor(Math.random() * 90000 + 10000)}`);
 
 const showCustom = ref(false);
 const premise = ref('');
+const longBackground = ref('');
 const dynastyName = ref('');
 const factions = ref('');
 const customs = ref('');
+const collectiveEthos = ref('');
+const commonTraitsText = ref('');
+const toneOverride = ref('');
+const centralConflict = ref('');
+const narrativeTaboos = ref('');
 const rumor1 = ref('');
 const rumor2 = ref('');
+const keyNpcs = ref<KeyNpcInput[]>([]);
+const blueprintTip = ref('');
+
+// Inline form for adding a key NPC
+const addingKeyNpc = ref(false);
+const knName = ref('');
+const knGender = ref<'male' | 'female'>('male');
+const knAge = ref(34);
+const knClass = ref<SocialClass>('gentry');
+const knOccupation = ref('');
+const knLocationHint = ref<'city' | 'town' | 'village'>('city');
+const knGroupName = ref('');
+const knAppearance = ref('');
+const knTraitsText = ref('');
+const knGoal = ref('');
+const knSecret = ref('');
+
+const socialClassOptions: SocialClass[] = [
+  'destitute',
+  'peasant',
+  'artisan',
+  'scholar',
+  'merchant',
+  'gentry',
+];
 
 onMounted(() => {
   store.refreshSlots();
@@ -36,29 +73,125 @@ function randomizeSeed() {
   seed.value = `dashishu-${Math.floor(Math.random() * 900000 + 100000)}`;
 }
 
-async function handleCreate() {
+function splitList(text: string): string[] {
+  return text
+    .split(/[、,，\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function addKeyNpcItem() {
+  if (!knName.value.trim()) return;
+  keyNpcs.value.push({
+    name: knName.value.trim(),
+    gender: knGender.value,
+    age: Math.max(14, Math.min(85, Number(knAge.value) || 30)),
+    socialClass: knClass.value,
+    occupation: knOccupation.value.trim() || '地方要人',
+    locationHint: knLocationHint.value,
+    groupName: knGroupName.value.trim() || undefined,
+    appearance: knAppearance.value.trim() || '眉目深沉，举止稳重。',
+    traits: splitList(knTraitsText.value),
+    goal: knGoal.value.trim() || '借乱局稳住基业。',
+    secret: knSecret.value.trim() || '暗藏一桩不为人知的旧事。',
+  });
+  knName.value = '';
+  knOccupation.value = '';
+  knGroupName.value = '';
+  knAppearance.value = '';
+  knTraitsText.value = '';
+  knGoal.value = '';
+  knSecret.value = '';
+  addingKeyNpc.value = false;
+}
+
+function removeKeyNpcItem(index: number) {
+  keyNpcs.value.splice(index, 1);
+}
+
+function buildCustomPayload() {
   const rumors = [rumor1.value.trim(), rumor2.value.trim()].filter(Boolean);
+  const commonTraits = splitList(commonTraitsText.value);
   const hasCustom =
     premise.value.trim() ||
+    longBackground.value.trim() ||
     dynastyName.value.trim() ||
     factions.value.trim() ||
     customs.value.trim() ||
+    collectiveEthos.value.trim() ||
+    commonTraits.length > 0 ||
+    toneOverride.value.trim() ||
+    centralConflict.value.trim() ||
+    narrativeTaboos.value.trim() ||
+    keyNpcs.value.length > 0 ||
     rumors.length > 0;
 
+  if (!hasCustom) return undefined;
+
+  return {
+    premise: premise.value.trim(),
+    longBackground: longBackground.value.trim() || undefined,
+    dynastyName: dynastyName.value.trim() || undefined,
+    factions: factions.value.trim() || undefined,
+    customs: customs.value.trim() || undefined,
+    collectiveEthos: collectiveEthos.value.trim() || undefined,
+    commonTraits: commonTraits.length > 0 ? commonTraits : undefined,
+    toneOverride: toneOverride.value.trim() || undefined,
+    centralConflict: centralConflict.value.trim() || undefined,
+    narrativeTaboos: narrativeTaboos.value.trim() || undefined,
+    keyNpcs: keyNpcs.value.length > 0 ? [...keyNpcs.value] : undefined,
+    rumors: rumors.length > 0 ? rumors : undefined,
+  };
+}
+
+function handleExportBlueprint() {
+  const payload = buildCustomPayload() ?? { premise: '' };
+  const json = exportWorldBlueprintJson(payload);
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `dashishu-world-blueprint.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  blueprintTip.value = '已导出世界设定模板 JSON。';
+}
+
+async function handleImportBlueprint(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const parsed = parseWorldBlueprintJson(await file.text());
+    premise.value = parsed.premise ?? '';
+    longBackground.value = parsed.longBackground ?? '';
+    dynastyName.value = parsed.dynastyName ?? '';
+    factions.value = parsed.factions ?? '';
+    customs.value = parsed.customs ?? '';
+    collectiveEthos.value = parsed.collectiveEthos ?? '';
+    commonTraitsText.value = (parsed.commonTraits ?? []).join('、');
+    toneOverride.value = parsed.toneOverride ?? '';
+    centralConflict.value = parsed.centralConflict ?? '';
+    narrativeTaboos.value = parsed.narrativeTaboos ?? '';
+    keyNpcs.value = parsed.keyNpcs ? [...parsed.keyNpcs] : [];
+    rumor1.value = parsed.rumors?.[0] ?? '';
+    rumor2.value = parsed.rumors?.[1] ?? '';
+    showCustom.value = true;
+    blueprintTip.value = '已成功导入世界设定模板！';
+  } catch (err) {
+    blueprintTip.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    input.value = '';
+  }
+}
+
+async function handleCreate() {
   await store.startNewWorld(selectedSlot.value, {
     seed: seed.value.trim() || 'default-seed',
     eraId: store.eraPack.value.id,
     presetId: selectedPresetId.value,
     chaos: chaos.value,
-    customBackground: hasCustom
-      ? {
-          premise: premise.value.trim(),
-          dynastyName: dynastyName.value.trim() || undefined,
-          factions: factions.value.trim() || undefined,
-          customs: customs.value.trim() || undefined,
-          rumors: rumors.length > 0 ? rumors : undefined,
-        }
-      : undefined,
+    customBackground: buildCustomPayload(),
   });
 }
 
@@ -183,27 +316,147 @@ async function handleImportFile(event: Event) {
 
         <div class="field">
           <button type="button" @click="showCustom = !showCustom">
-            {{ showCustom ? '收起自定义背景' : '+ 添加轻量自定义背景（可选）' }}
+            {{
+              showCustom
+                ? '收起世界书与故事设定'
+                : '+ 自定义长背景 / 共同性格 / 关键人物 / 故事走向（可选）'
+            }}
           </button>
         </div>
 
         <div v-if="showCustom" class="custom-box">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.65rem;">
+            <strong class="serif">世界书与故事设定</strong>
+            <div style="display: flex; gap: 0.4rem; align-items: center;">
+              <button type="button" style="padding: 0.2rem 0.5rem; font-size: 0.8rem;" @click="handleExportBlueprint">
+                导出模板
+              </button>
+              <label class="file-btn">
+                导入模板
+                <input type="file" accept=".json,application/json" style="display: none;" @change="handleImportBlueprint" />
+              </label>
+            </div>
+          </div>
+          <p v-if="blueprintTip" class="muted" style="margin: 0 0 0.55rem; font-size: 0.84rem;">{{ blueprintTip }}</p>
+
           <div class="field">
-            <label>一句话设定</label>
+            <label>一句话梗概</label>
             <textarea v-model="premise" rows="2" placeholder="例：连年大雪封关，盐引尽归藩镇把持……"></textarea>
+          </div>
+          <div class="field">
+            <label>社会长背景设定（支持多段：朝廷格局、阶层压迫、民生经济、历史渊源）</label>
+            <textarea
+              v-model="longBackground"
+              rows="4"
+              placeholder="可写几百到上千字详尽世界观设定；建世界后会成为故事与 AI 的持久设定底座，局内也可随时修改……"
+            ></textarea>
           </div>
           <div class="field">
             <label>朝代/世界名</label>
             <input v-model="dynastyName" placeholder="留空则沿用预设朝代名" />
           </div>
           <div class="field">
-            <label>核心势力（顿号或逗号分隔）</label>
+            <label>核心势力（顿号或逗号分隔，开局会自动生成可编辑的群体特征卡）</label>
             <input v-model="factions" placeholder="例：铁衣卫、河帮、青云书院" />
           </div>
           <div class="field">
             <label>风貌或规矩</label>
             <input v-model="customs" placeholder="例：入城须验路引，夜半禁行" />
           </div>
+
+          <hr style="border: none; border-top: 1px dashed var(--border); margin: 0.75rem 0;" />
+
+          <div class="field">
+            <label>人物共同性格 / 时代民风底色</label>
+            <textarea
+              v-model="collectiveEthos"
+              rows="2"
+              placeholder="例：民风剽悍重义，对外乡人极度戒备；官场普遍多疑自保，讲体面重宗族"
+            ></textarea>
+          </div>
+          <div class="field">
+            <label>全世高频共同性格词（顿号或逗号分隔，开局生成 NPC 时会加权倾向这些特质）</label>
+            <input v-model="commonTraitsText" placeholder="例：多疑、倔强、护短、隐忍" />
+          </div>
+
+          <hr style="border: none; border-top: 1px dashed var(--border); margin: 0.75rem 0;" />
+
+          <div class="field">
+            <label>叙事文风基调（留空用默认古风）</label>
+            <input v-model="toneOverride" placeholder="例：史记列传冷峻写实 / 市井世情讽刺 / 江湖快意恩仇" />
+          </div>
+          <div class="field">
+            <label>核心矛盾 / 时代暗线（决定故事与委托的大方向）</label>
+            <textarea
+              v-model="centralConflict"
+              rows="2"
+              placeholder="例：北境盐税翻倍，州府与河帮暗中争夺私盐密账，三年内必起兵戈"
+            ></textarea>
+          </div>
+          <div class="field">
+            <label>叙事偏好与禁区</label>
+            <input v-model="narrativeTaboos" placeholder="例：少写无脑打杀，多写利益权衡与人情两难；不要轻易大团圆" />
+          </div>
+
+          <hr style="border: none; border-top: 1px dashed var(--border); margin: 0.75rem 0;" />
+
+          <div class="field">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <label>关键人物设定（{{ keyNpcs.length }}/5 位，会直接生成为地图上可交互的真实人物）</label>
+              <button
+                v-if="keyNpcs.length < 5 && !addingKeyNpc"
+                type="button"
+                style="padding: 0.18rem 0.5rem; font-size: 0.8rem;"
+                @click="addingKeyNpc = true"
+              >
+                + 添加关键人物
+              </button>
+            </div>
+
+            <div v-for="(kn, idx) in keyNpcs" :key="idx" class="kn-item">
+              <div>
+                <strong>{{ kn.name }}</strong>
+                <span class="badge" style="margin-left: 0.3rem;">{{ SOCIAL_CLASS_LABELS[kn.socialClass] }}·{{ kn.occupation }}</span>
+                <span v-if="kn.groupName" class="badge" style="margin-left: 0.3rem;">{{ kn.groupName }}</span>
+                <div class="muted" style="font-size: 0.82rem;">
+                  性格：{{ kn.traits.join('、') || '沉稳' }} ｜ 所图：{{ kn.goal }}
+                </div>
+              </div>
+              <button type="button" class="danger" style="padding: 0.15rem 0.45rem; font-size: 0.78rem;" @click="removeKeyNpcItem(idx)">删</button>
+            </div>
+
+            <div v-if="addingKeyNpc" class="kn-form">
+              <div class="kn-row">
+                <input v-model="knName" placeholder="姓名（必填）" />
+                <select v-model="knGender">
+                  <option value="male">男</option>
+                  <option value="female">女</option>
+                </select>
+                <input v-model.number="knAge" type="number" min="14" max="85" placeholder="年龄" style="width: 72px;" />
+              </div>
+              <div class="kn-row">
+                <select v-model="knClass">
+                  <option v-for="sc in socialClassOptions" :key="sc" :value="sc">{{ SOCIAL_CLASS_LABELS[sc] }}</option>
+                </select>
+                <input v-model="knOccupation" placeholder="身份/营生（如：盐运使、游方郎中）" />
+                <select v-model="knLocationHint">
+                  <option value="city">州城</option>
+                  <option value="town">集镇</option>
+                  <option value="village">村落</option>
+                </select>
+              </div>
+              <input v-model="knGroupName" placeholder="所属群体/势力（可选，自动建群体卡）" />
+              <input v-model="knAppearance" placeholder="外貌一句话" />
+              <input v-model="knTraitsText" placeholder="个人特质（顿号分隔，自动生成特质描述卡）" />
+              <input v-model="knGoal" placeholder="当下所图/目标" />
+              <input v-model="knSecret" placeholder="隐秘/软肋" />
+              <div style="display: flex; gap: 0.45rem;">
+                <button type="button" class="primary" style="padding: 0.2rem 0.6rem; font-size: 0.82rem;" @click="addKeyNpcItem">确认添加</button>
+                <button type="button" style="padding: 0.2rem 0.6rem; font-size: 0.82rem;" @click="addingKeyNpc = false">取消</button>
+              </div>
+            </div>
+          </div>
+
           <div class="field">
             <label>传闻一 / 传闻二</label>
             <input v-model="rumor1" placeholder="传闻一（将写入开局事实与传说录）" style="margin-bottom: 0.4rem;" />
@@ -327,5 +580,41 @@ async function handleImportFile(event: Event) {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+.file-btn {
+  display: inline-block;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg-card);
+  cursor: pointer;
+}
+.kn-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 0.4rem;
+}
+.kn-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.65rem;
+  background: #faf6ec;
+  border: 1px solid var(--gold);
+  border-radius: 6px;
+}
+.kn-row {
+  display: flex;
+  gap: 0.4rem;
+}
+.kn-row > * {
+  flex: 1;
 }
 </style>
