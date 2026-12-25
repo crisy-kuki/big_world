@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type {
   CustomWorldInput,
   GroupCard,
+  InitialGroupInput,
   KeyNpcInput,
   PersonalTraitCard,
   StoryDirectives,
@@ -75,25 +76,42 @@ export function buildDefaultTraitCardContent(
   };
 }
 
+export function suggestTraitsForGroupName(factionName: string): string[] {
+  if (/[衙官卫军营兵捕]/.test(factionName)) {
+    return ['严苛盘查', '看重权势', '戒备多疑'];
+  }
+  if (/[帮会漕盐船舵]/.test(factionName)) {
+    return ['抱团护短', '重江湖规矩', '精明逐利'];
+  }
+  if (/[书院儒文社学]/.test(factionName)) {
+    return ['讲体面', '爱惜羽毛', '清高自持'];
+  }
+  if (/[宗族乡绅老会]/.test(factionName)) {
+    return ['重门第', '宗亲互保', '排外守旧'];
+  }
+  if (/[商行号马铺]/.test(factionName)) {
+    return ['精明逐利', '讲究契约', '圆滑世故'];
+  }
+  if (/[寨寇匪盗]/.test(factionName)) {
+    return ['桀骜狠辣', '多疑防备', '唯利是图'];
+  }
+  if (/[义庄乡勇民遗]/.test(factionName)) {
+    return ['抱团自保', '重乡谊', '刚直倔强'];
+  }
+  return ['务实抱团', '守旧规', '外松内紧'];
+}
+
 export function buildDefaultFactionGroupCard(
   id: string,
   factionName: string,
   year: number,
   customs: string,
-  commonTraits: string[],
+  _legacyCommonTraits: string[] = [],
   locationId?: string,
   locationName?: string,
 ): GroupCard {
-  const baseTraits =
-    commonTraits.length > 0
-      ? commonTraits.slice(0, 3)
-      : factionName.includes('帮') || factionName.includes('会')
-        ? ['抱团排外', '重规矩']
-        : factionName.includes('衙') || factionName.includes('卫') || factionName.includes('军')
-          ? ['严苛盘查', '看重权势']
-          : factionName.includes('书院') || factionName.includes('宗')
-            ? ['讲体面', '重门第']
-            : ['务实抱团', '守旧规'];
+  // Each group gets its own distinct trait profile instead of sharing one flat global trait list
+  const baseTraits = suggestTraitsForGroupName(factionName);
 
   return {
     id,
@@ -560,6 +578,14 @@ const keyNpcBlueprintSchema = z.object({
   groupName: z.string().max(24).optional(),
 });
 
+const initialGroupBlueprintSchema = z.object({
+  name: z.string().min(1).max(24),
+  sharedTraits: z.array(z.string().min(1).max(16)).min(1).max(6),
+  description: z.string().max(240).optional(),
+  attitudeNote: z.string().max(120).optional(),
+  locationHint: z.enum(['city', 'town', 'village', 'all']).optional(),
+});
+
 const worldBlueprintSchema = z.object({
   blueprintVersion: z.number().int().default(1),
   premise: z.string().default(''),
@@ -568,6 +594,7 @@ const worldBlueprintSchema = z.object({
   factions: z.string().optional(),
   customs: z.string().optional(),
   collectiveEthos: z.string().optional(),
+  initialGroups: z.array(initialGroupBlueprintSchema).max(12).optional(),
   commonTraits: z.array(z.string()).optional(),
   toneOverride: z.string().optional(),
   centralConflict: z.string().optional(),
@@ -607,6 +634,7 @@ export function parseWorldBlueprintJson(jsonText: string): CustomWorldInput {
     factions: d.factions,
     customs: d.customs,
     collectiveEthos: d.collectiveEthos,
+    initialGroups: d.initialGroups as InitialGroupInput[] | undefined,
     commonTraits: d.commonTraits,
     toneOverride: d.toneOverride,
     centralConflict: d.centralConflict,

@@ -120,6 +120,7 @@ export interface AiContextSlice {
     name: string;
     occupation: string;
     traits: string[];
+    groupNames?: string[];
     goal: string;
     affinityWithPlayer?: number;
   }>;

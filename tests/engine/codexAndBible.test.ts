@@ -297,4 +297,77 @@ describe('World Bible, Key NPCs, and Editable Group/Trait Cards', () => {
     expect(encRes.save.groupCards.some((g) => g.name === '白鹭茶社')).toBe(true);
     expect(encRes.save.traitCards.some((t) => t.name === '清高傲物')).toBe(true);
   });
+
+  it('partitions character traits by group and social class rather than sharing one global trait pool', () => {
+    let save = createWorld(
+      {
+        seed: 'group-partition-seed',
+        eraId: pack.id,
+        presetId: pack.presets[0].id,
+        chaos: 'peaceful',
+        customBackground: {
+          premise: '儒生与盐帮分庭抗礼。',
+          initialGroups: [
+            {
+              name: '青云书院',
+              sharedTraits: ['清高守礼', '咬文嚼字'],
+              locationHint: 'city',
+            },
+            {
+              name: '黑水盐帮',
+              sharedTraits: ['江湖豪气', '护短狠辣'],
+              locationHint: 'town',
+            },
+          ],
+        },
+      },
+      pack,
+    );
+    save = spawnNewborn(save, pack);
+
+    const academy = save.groupCards.find((g) => g.name === '青云书院')!;
+    const saltGang = save.groupCards.find((g) => g.name === '黑水盐帮')!;
+    expect(academy.sharedTraits).toEqual(['清高守礼', '咬文嚼字']);
+    expect(saltGang.sharedTraits).toEqual(['江湖豪气', '护短狠辣']);
+
+    // Default factions also get distinct traits rather than identical traits
+    const yamen = save.groupCards.find((g) => g.name === '清河州衙');
+    const clan = save.groupCards.find((g) => g.name === '郡中宗族');
+    if (yamen && clan) {
+      expect(yamen.sharedTraits).not.toEqual(clan.sharedTraits);
+    }
+
+    // Core NPCs are partitioned into groups and inherit their OWN group's traits
+    const academyMembers = Object.values(save.characters).filter((c) => c.groupIds?.includes(academy.id));
+    const saltMembers = Object.values(save.characters).filter((c) => c.groupIds?.includes(saltGang.id));
+    const unaffiliated = Object.values(save.characters).filter(
+      (c) => !c.isPlayerControlled && (!c.groupIds || c.groupIds.length === 0),
+    );
+    expect(academyMembers.length).toBeGreaterThan(0);
+    expect(saltMembers.length).toBeGreaterThan(0);
+    expect(unaffiliated.length).toBeGreaterThan(0);
+
+    for (const m of academyMembers) {
+      expect(m.traits.some((t) => academy.sharedTraits.includes(t))).toBe(true);
+      expect(m.traits.some((t) => saltGang.sharedTraits.includes(t))).toBe(false);
+    }
+    for (const m of saltMembers) {
+      expect(m.traits.some((t) => saltGang.sharedTraits.includes(t))).toBe(true);
+      expect(m.traits.some((t) => academy.sharedTraits.includes(t))).toBe(false);
+    }
+
+    // AI context brief exposes per-NPC group membership & group differentiation directive
+    const slice = buildAiContextSlice(save, pack);
+    expect(buildBaseSystemPrompt(slice)).toContain('群体性格区分');
+    expect(slice.presentNpcs.some((n) => (n.groupNames?.length ?? 0) > 0)).toBe(true);
+
+    // Blueprint round-trip preserves initialGroups
+    const bpJson = exportWorldBlueprintJson({
+      premise: '分群测试',
+      initialGroups: [{ name: '青云书院', sharedTraits: ['清高守礼'], locationHint: 'city' }],
+    });
+    const parsedBp = parseWorldBlueprintJson(bpJson);
+    expect(parsedBp.initialGroups?.[0]?.name).toBe('青云书院');
+    expect(parsedBp.initialGroups?.[0]?.sharedTraits).toEqual(['清高守礼']);
+  });
 });

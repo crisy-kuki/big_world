@@ -50,6 +50,12 @@ const keyNpcs = computed(() =>
   Object.values(save.value.characters).filter((c) => c.isKeyNpc),
 );
 
+function groupMembers(groupId: string) {
+  return Object.values(save.value.characters).filter(
+    (c) => c.status === 'alive' && (c.groupIds ?? []).includes(groupId),
+  );
+}
+
 const filteredTraits = computed(() => {
   const all = save.value.traitCards ?? [];
   if (traitFilter.value === 'player') {
@@ -162,7 +168,12 @@ function handleExportBlueprint() {
     customs: save.value.customs,
     longBackground: dirLongBg.value.trim() || undefined,
     collectiveEthos: dirEthos.value.trim() || undefined,
-    commonTraits: splitTags(dirCommonTraits.value),
+    initialGroups: (save.value.groupCards ?? []).map((g) => ({
+      name: g.name,
+      sharedTraits: g.sharedTraits,
+      description: g.description,
+      attitudeNote: g.attitudeNote,
+    })),
     toneOverride: dirTone.value.trim() || undefined,
     centralConflict: dirConflict.value.trim() || undefined,
     narrativeTaboos: dirTaboos.value.trim() || undefined,
@@ -278,6 +289,17 @@ function handleExportBlueprint() {
             <p v-if="g.attitudeNote" class="muted" style="margin: 0.3rem 0 0; font-size: 0.85rem;">
               交往之道：{{ g.attitudeNote }}
             </p>
+            <p class="muted" style="margin: 0.3rem 0 0; font-size: 0.82rem;">
+              在世成员（{{ groupMembers(g.id).length }} 人）：
+              {{
+                groupMembers(g.id).length > 0
+                  ? groupMembers(g.id)
+                      .slice(0, 5)
+                      .map((m) => `${m.name}(${m.occupation})`)
+                      .join('、') + (groupMembers(g.id).length > 5 ? ' 等' : '')
+                  : '暂未发现归属此群体的有名人物'
+              }}
+            </p>
           </article>
         </div>
       </div>
@@ -364,14 +386,19 @@ function handleExportBlueprint() {
         </div>
         <div class="grid-2">
           <div class="field">
-            <label>人物共同性格 / 时代民风底色</label>
-            <textarea v-model="dirEthos" rows="2" placeholder="例：民风剽悍重义，对外乡人极度戒备；官场多以自保为上"></textarea>
+            <label>时代社会大风气（宏观背景）</label>
+            <textarea v-model="dirEthos" rows="2" placeholder="例：北境连年兵荒，官民互不信任，各派系皆划地自保"></textarea>
           </div>
           <div class="field">
-            <label>高频共同性格词（顿号或逗号分隔）</label>
-            <input v-model="dirCommonTraits" placeholder="例：多疑、倔强、护短、隐忍" />
-            <label style="margin-top: 0.5rem;">叙事文风基调覆盖（留空用默认古风）</label>
+            <label>叙事文风基调覆盖（留空用默认古风）</label>
             <input v-model="dirTone" placeholder="例：史记列传冷峻写实 / 市井世情讽刺 / 江湖孤侠气" />
+            <div class="muted" style="margin-top: 0.45rem; font-size: 0.82rem;">
+              不同人物群体的性格与特质请前往
+              <button type="button" style="padding: 0.1rem 0.45rem; font-size: 0.78rem;" @click="tab = 'groups'">
+                群体特征卡
+              </button>
+              按群体分别划分。
+            </div>
           </div>
         </div>
         <div class="grid-2">

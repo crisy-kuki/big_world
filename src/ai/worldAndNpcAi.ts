@@ -6,6 +6,7 @@ import type { LegendEntry, WorldFact, WorldSave } from '@/types/world';
 import { buildAiContextSlice } from '@/engine/contextBuilder';
 import {
   discoverEncounterGroupCard,
+  suggestTraitsForGroupName,
   upsertGroupCard,
   upsertTraitCard,
 } from '@/engine/codexEngine';
@@ -157,7 +158,7 @@ export async function expandWorldSetupWithAi(
       nextSave = upsertGroupCard(nextSave, {
         name: extraFac,
         locationId: firstLocId,
-        sharedTraits: nextSave.storyDirectives?.commonTraits.slice(0, 3) ?? ['地方自成一派'],
+        sharedTraits: suggestTraitsForGroupName(extraFac),
         description: `开局活跃于此地的地方势力「${extraFac}」，${res.data.customsNote || '颇具影响'}。`,
         source: 'ai',
       }).save;
@@ -304,6 +305,14 @@ export async function enrichNpcWithAi(
     return { save, usedFallback: true };
   }
 
+  const npcGroups = (npc.groupIds ?? [])
+    .map((gid) => (save.groupCards ?? []).find((g) => g.id === gid))
+    .filter((g): g is NonNullable<typeof g> => Boolean(g));
+  const groupHint =
+    npcGroups.length > 0
+      ? `该人物隶属群体：${npcGroups.map((g) => `「${g.name}」（共同特征：${g.sharedTraits.join('、')}）`).join('；')}，其性格应体现该群体底色并带个人差异。`
+      : '该人物暂无所属帮派或官署，其性格应贴合其阶层与营生。';
+
   const slice = buildAiContextSlice(save, pack);
   const res = await runValidatedJsonTask({
     config,
@@ -315,6 +324,7 @@ export async function enrichNpcWithAi(
           formatSliceBrief(slice),
           '',
           `请为人物「${npc.name}」（${npc.gender === 'male' ? '男' : '女'}，${save.year - npc.birthYear}岁，营生：${npc.occupation}）补全写实人物志，并为他生成对应的个人特质描述卡（若他归属某个新特色群体可附带 newGroupCard），只返回 JSON：`,
+          groupHint,
           `{"appearance":"一句话外貌描写(<=35字)","traits":["性格1","性格2"],"goal":"当下所图(<=25字)","secret":"藏在心底的一个秘密(<=35字)","traitCards":[{"name":"特质名","summary":"一句概括","behaviorGuide":"说话方式与行事底线"}]}`,
         ].join('\n'),
       },

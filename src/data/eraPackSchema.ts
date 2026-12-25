@@ -148,6 +148,16 @@ export const eraPackSchema = z.object({
     gentry: z.array(z.string().min(1)).min(1),
   }),
   traits: z.array(z.string().min(1)).min(4),
+  traitsByClass: z
+    .object({
+      destitute: z.array(z.string().min(1)).min(2),
+      peasant: z.array(z.string().min(1)).min(2),
+      artisan: z.array(z.string().min(1)).min(2),
+      scholar: z.array(z.string().min(1)).min(2),
+      merchant: z.array(z.string().min(1)).min(2),
+      gentry: z.array(z.string().min(1)).min(2),
+    })
+    .optional(),
   goals: z.array(z.string().min(1)).min(4),
   secrets: z.array(z.string().min(1)).min(4),
   appearances: z.array(z.string().min(1)).min(4),

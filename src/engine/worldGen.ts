@@ -236,6 +236,50 @@ export function generateNpcName(
   return { name, rng: r };
 }
 
+export function pickTraitsForGroupAndClass(
+  pack: EraPack,
+  socialClass: SocialClass,
+  rng: RngState,
+  options?: {
+    groupTraits?: string[];
+    legacyCommonTraits?: string[];
+  },
+): { traits: string[]; rng: RngState } {
+  let r = rng;
+  const classPool =
+    pack.traitsByClass?.[socialClass] && pack.traitsByClass[socialClass].length > 0
+      ? pack.traitsByClass[socialClass]
+      : pack.traits;
+  const groupPool = (options?.groupTraits ?? []).map((t) => t.trim()).filter(Boolean);
+  const legacyPool = (options?.legacyCommonTraits ?? []).map((t) => t.trim()).filter(Boolean);
+
+  let trait1: string;
+  if (groupPool.length > 0) {
+    // Members of a group carry 1 trait from their own group's ethos + 1 individual class trait
+    [trait1, r] = pickOne(r, groupPool);
+  } else if (legacyPool.length > 0) {
+    let useLegacy: number;
+    [useLegacy, r] = nextInt(r, 1, 100);
+    if (useLegacy <= 45) {
+      [trait1, r] = pickOne(r, legacyPool);
+    } else {
+      [trait1, r] = pickOne(r, classPool);
+    }
+  } else {
+    [trait1, r] = pickOne(r, classPool);
+  }
+
+  const remainingClassPool = classPool.filter((t) => t !== trait1);
+  const secondPool = remainingClassPool.length > 0 ? remainingClassPool : classPool;
+  let trait2: string;
+  [trait2, r] = pickOne(r, secondPool);
+
+  return {
+    traits: trait1 === trait2 ? [trait1] : [trait1, trait2],
+    rng: r,
+  };
+}
+
 export function createGeneratedNpc(
   id: string,
   pack: EraPack,
@@ -248,6 +292,7 @@ export function createGeneratedNpc(
     age?: number;
     socialClass?: SocialClass;
     depth?: 'full' | 'shallow';
+    assignedGroup?: GroupCard;
     commonTraits?: string[];
   },
 ): { npc: Character; rng: RngState } {
@@ -306,22 +351,12 @@ export function createGeneratedNpc(
     skills[sk] = Math.min(2, skills[sk] + 1);
   }
 
-  let trait1: string;
-  let trait2: string;
-  const commonPool = options?.commonTraits?.filter((t) => t.trim().length > 0) ?? [];
-  if (commonPool.length > 0) {
-    let useCommonRoll: number;
-    [useCommonRoll, r] = nextInt(r, 1, 100);
-    if (useCommonRoll <= 55) {
-      [trait1, r] = pickOne(r, commonPool);
-    } else {
-      [trait1, r] = pickOne(r, pack.traits);
-    }
-  } else {
-    [trait1, r] = pickOne(r, pack.traits);
-  }
-  [trait2, r] = pickOne(r, pack.traits);
-  const traits = trait1 === trait2 ? [trait1] : [trait1, trait2];
+  const pickedTraits = pickTraitsForGroupAndClass(pack, socialClass, r, {
+    groupTraits: options?.assignedGroup?.sharedTraits,
+    legacyCommonTraits: options?.assignedGroup ? undefined : options?.commonTraits,
+  });
+  r = pickedTraits.rng;
+  const traits = pickedTraits.traits;
 
   let goal: string;
   let secret: string;
@@ -378,6 +413,7 @@ export function createGeneratedNpc(
     status: 'alive',
     depth,
     isPlayerControlled: false,
+    groupIds: options?.assignedGroup ? [options.assignedGroup.id] : undefined,
   };
 
   return { npc, rng: r };
@@ -431,27 +467,72 @@ export function createWorld(config: WorldCreationConfig, pack: EraPack): WorldSa
   const characters: Record<string, Character> = {};
   let nextIdCounter = 1;
 
-  // Build initial editable GroupCards for every faction
-  const groupCards: GroupCard[] = factions.map((facName, idx) => {
-    const loc = settlements[idx % settlements.length];
-    return buildDefaultFactionGroupCard(
+  // Build initial editable GroupCards: player-authored per-group definitions first, then distinct faction cards
+  const groupCards: GroupCard[] = [];
+  const seenGroupNames = new Set<string>();
+
+  for (const grp of custom?.initialGroups ?? []) {
+    const trimmed = grp.name.trim();
+    if (!trimmed || seenGroupNames.has(trimmed)) continue;
+    seenGroupNames.add(trimmed);
+    const loc =
+      grp.locationHint && grp.locationHint !== 'all'
+        ? settlements.find((s) => s.kind === grp.locationHint)
+        : undefined;
+    const cleanedTraits = grp.sharedTraits.map((t) => t.trim()).filter(Boolean);
+    const defaultCard = buildDefaultFactionGroupCard(
       `grp_${nextIdCounter++}`,
-      facName,
+      trimmed,
       pack.startYear,
       customs,
-      commonTraits,
+      [],
       loc?.id,
       loc?.name,
     );
-  });
+    groupCards.push({
+      ...defaultCard,
+      sharedTraits: cleanedTraits.length > 0 ? cleanedTraits.slice(0, 6) : defaultCard.sharedTraits,
+      description: grp.description?.trim() || defaultCard.description,
+      attitudeNote: grp.attitudeNote?.trim() || defaultCard.attitudeNote,
+      userEdited: true,
+    });
+    if (!factions.includes(trimmed)) factions.push(trimmed);
+  }
+
+  for (let idx = 0; idx < factions.length; idx++) {
+    const facName = factions[idx];
+    if (seenGroupNames.has(facName)) continue;
+    seenGroupNames.add(facName);
+    const loc = settlements[idx % settlements.length];
+    groupCards.push(
+      buildDefaultFactionGroupCard(
+        `grp_${nextIdCounter++}`,
+        facName,
+        pack.startYear,
+        customs,
+        [],
+        loc?.id,
+        loc?.name,
+      ),
+    );
+  }
   const traitCards: PersonalTraitCard[] = [];
 
   for (let i = 0; i < BASELINE.initialCoreNpcCount; i++) {
     const loc = settlements[i % settlements.length];
     const id = `npc_${nextIdCounter++}`;
+    // Partition ~2/3 of core NPCs into distinct groups (matching location when available),
+    // leaving ~1/3 as unaffiliated locals whose traits come from their social class.
+    let assignedGroup: GroupCard | undefined;
+    if (groupCards.length > 0 && i % 3 !== 2) {
+      const localGroups = groupCards.filter((g) => !g.locationId || g.locationId === loc.id);
+      const pool = localGroups.length > 0 ? localGroups : groupCards;
+      assignedGroup = pool[i % pool.length];
+    }
     const created = createGeneratedNpc(id, pack, pack.startYear, loc.id, rng, {
       depth: 'full',
-      commonTraits,
+      assignedGroup,
+      commonTraits: assignedGroup ? undefined : commonTraits,
     });
     rng = created.rng;
     characters[id] = created.npc;
@@ -465,9 +546,9 @@ export function createWorld(config: WorldCreationConfig, pack: EraPack): WorldSa
       settlements.find((s) => s.kind === keyNpc.locationHint) ?? settlements[0];
     const id = `npc_key_${nextIdCounter++}`;
     const keyTraits = keyNpc.traits.map((t) => t.trim()).filter(Boolean);
-    const resolvedTraits = keyTraits.length > 0 ? keyTraits.slice(0, 4) : ['沉稳'];
 
     let groupIds: string[] | undefined;
+    let matchedGroup: GroupCard | undefined;
     const grpName = keyNpc.groupName?.trim();
     if (grpName) {
       let existingGrp = groupCards.find((g) => g.name === grpName);
@@ -477,15 +558,22 @@ export function createWorld(config: WorldCreationConfig, pack: EraPack): WorldSa
           grpName,
           pack.startYear,
           customs,
-          commonTraits,
+          [],
           targetLoc.id,
           targetLoc.name,
         );
         groupCards.push(existingGrp);
         if (!factions.includes(grpName)) factions.push(grpName);
       }
+      matchedGroup = existingGrp;
       groupIds = [existingGrp.id];
     }
+    const resolvedTraits =
+      keyTraits.length > 0
+        ? keyTraits.slice(0, 4)
+        : matchedGroup && matchedGroup.sharedTraits.length > 0
+          ? matchedGroup.sharedTraits.slice(0, 2)
+          : ['沉稳'];
 
     const physique = keyNpc.socialClass === 'gentry' || keyNpc.socialClass === 'scholar' ? 0 : 1;
     const maxHp = computeMaxHp(physique, []);
@@ -653,12 +741,15 @@ export function promoteShallowNpc(save: WorldSave, shallowId: string, pack: EraP
   if (npc.depth === 'full') return save;
 
   let r = save.rngState;
-  let trait1: string;
-  let trait2: string;
+  const npcGroup = (npc.groupIds ?? [])
+    .map((gid) => (save.groupCards ?? []).find((g) => g.id === gid))
+    .find((g): g is GroupCard => Boolean(g));
+  const picked = pickTraitsForGroupAndClass(pack, npc.socialClass, r, {
+    groupTraits: npcGroup?.sharedTraits,
+  });
+  r = picked.rng;
   let goal: string;
   let secret: string;
-  [trait1, r] = pickOne(r, pack.traits);
-  [trait2, r] = pickOne(r, pack.traits);
   [goal, r] = pickOne(r, pack.goals);
   [secret, r] = pickOne(r, pack.secrets);
 
@@ -674,7 +765,7 @@ export function promoteShallowNpc(save: WorldSave, shallowId: string, pack: EraP
   const promoted: Character = {
     ...npc,
     depth: 'full',
-    traits: trait1 === trait2 ? [trait1] : [trait1, trait2],
+    traits: picked.traits,
     goal,
     secret,
     relationships,

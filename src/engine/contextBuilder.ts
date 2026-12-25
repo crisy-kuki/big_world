@@ -14,16 +14,21 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
   const pc = save.characters[save.activeCharacterId];
   const loc = save.map.locations.find((l) => l.id === pc?.locationId) ?? save.map.locations[0];
 
+  const groupMap = new Map((save.groupCards ?? []).map((g) => [g.id, g.name]));
   const presentNpcs = Object.values(save.characters)
     .filter((c) => c.status === 'alive' && !c.isPlayerControlled && c.locationId === loc.id)
     .slice(0, 8)
     .map((npc) => {
       const rel = pc?.relationships.find((r) => r.targetId === npc.id);
+      const groupNames = (npc.groupIds ?? [])
+        .map((gid) => groupMap.get(gid))
+        .filter((n): n is string => Boolean(n));
       return {
         id: npc.id,
         name: npc.name,
         occupation: npc.occupation,
         traits: npc.traits.slice(0, 3),
+        groupNames: groupNames.length > 0 ? groupNames : undefined,
         goal: npc.goal,
         affinityWithPlayer: rel?.affinity,
       };

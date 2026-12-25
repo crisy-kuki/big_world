@@ -3,12 +3,13 @@ import { onMounted, ref } from 'vue';
 import {
   exportWorldBlueprintJson,
   parseWorldBlueprintJson,
+  suggestTraitsForGroupName,
 } from '@/engine/codexEngine';
 import { SOCIAL_CLASS_LABELS } from '@/engine/constants';
 import AiSettingsModal from '@/ui/components/AiSettingsModal.vue';
 import { useGameStore } from '@/ui/store/useGameStore';
 import type { SocialClass } from '@/types/character';
-import type { ChaosLevel, KeyNpcInput } from '@/types/world';
+import type { ChaosLevel, InitialGroupInput, KeyNpcInput } from '@/types/world';
 
 const store = useGameStore();
 const showAiModal = ref(false);
@@ -25,7 +26,13 @@ const dynastyName = ref('');
 const factions = ref('');
 const customs = ref('');
 const collectiveEthos = ref('');
-const commonTraitsText = ref('');
+const initialGroups = ref<InitialGroupInput[]>([]);
+const addingGroup = ref(false);
+const grpName = ref('');
+const grpTraitsText = ref('');
+const grpDesc = ref('');
+const grpAttitude = ref('');
+const grpLocHint = ref<'city' | 'town' | 'village' | 'all'>('all');
 const toneOverride = ref('');
 const centralConflict = ref('');
 const narrativeTaboos = ref('');
@@ -80,6 +87,44 @@ function splitList(text: string): string[] {
     .filter(Boolean);
 }
 
+function seedGroupsFromPreset() {
+  const preset = store.eraPack.value.presets.find((p) => p.id === selectedPresetId.value);
+  if (!preset) return;
+  const existingNames = new Set(initialGroups.value.map((g) => g.name));
+  const locHints: Array<'city' | 'town' | 'village'> = ['city', 'town', 'village'];
+  preset.factions.forEach((fac, idx) => {
+    if (existingNames.has(fac)) return;
+    initialGroups.value.push({
+      name: fac,
+      sharedTraits: suggestTraitsForGroupName(fac),
+      locationHint: locHints[idx % locHints.length],
+    });
+  });
+}
+
+function addInitialGroupItem() {
+  const name = grpName.value.trim();
+  if (!name) return;
+  const traits = splitList(grpTraitsText.value);
+  initialGroups.value.push({
+    name,
+    sharedTraits: traits.length > 0 ? traits : suggestTraitsForGroupName(name),
+    description: grpDesc.value.trim() || undefined,
+    attitudeNote: grpAttitude.value.trim() || undefined,
+    locationHint: grpLocHint.value,
+  });
+  grpName.value = '';
+  grpTraitsText.value = '';
+  grpDesc.value = '';
+  grpAttitude.value = '';
+  grpLocHint.value = 'all';
+  addingGroup.value = false;
+}
+
+function removeInitialGroupItem(index: number) {
+  initialGroups.value.splice(index, 1);
+}
+
 function addKeyNpcItem() {
   if (!knName.value.trim()) return;
   keyNpcs.value.push({
@@ -111,7 +156,6 @@ function removeKeyNpcItem(index: number) {
 
 function buildCustomPayload() {
   const rumors = [rumor1.value.trim(), rumor2.value.trim()].filter(Boolean);
-  const commonTraits = splitList(commonTraitsText.value);
   const hasCustom =
     premise.value.trim() ||
     longBackground.value.trim() ||
@@ -119,7 +163,7 @@ function buildCustomPayload() {
     factions.value.trim() ||
     customs.value.trim() ||
     collectiveEthos.value.trim() ||
-    commonTraits.length > 0 ||
+    initialGroups.value.length > 0 ||
     toneOverride.value.trim() ||
     centralConflict.value.trim() ||
     narrativeTaboos.value.trim() ||
@@ -135,7 +179,7 @@ function buildCustomPayload() {
     factions: factions.value.trim() || undefined,
     customs: customs.value.trim() || undefined,
     collectiveEthos: collectiveEthos.value.trim() || undefined,
-    commonTraits: commonTraits.length > 0 ? commonTraits : undefined,
+    initialGroups: initialGroups.value.length > 0 ? [...initialGroups.value] : undefined,
     toneOverride: toneOverride.value.trim() || undefined,
     centralConflict: centralConflict.value.trim() || undefined,
     narrativeTaboos: narrativeTaboos.value.trim() || undefined,
@@ -169,7 +213,7 @@ async function handleImportBlueprint(event: Event) {
     factions.value = parsed.factions ?? '';
     customs.value = parsed.customs ?? '';
     collectiveEthos.value = parsed.collectiveEthos ?? '';
-    commonTraitsText.value = (parsed.commonTraits ?? []).join('、');
+    initialGroups.value = parsed.initialGroups ? [...parsed.initialGroups] : [];
     toneOverride.value = parsed.toneOverride ?? '';
     centralConflict.value = parsed.centralConflict ?? '';
     narrativeTaboos.value = parsed.narrativeTaboos ?? '';
@@ -319,7 +363,7 @@ async function handleImportFile(event: Event) {
             {{
               showCustom
                 ? '收起世界书与故事设定'
-                : '+ 自定义长背景 / 共同性格 / 关键人物 / 故事走向（可选）'
+                : '+ 自定义长背景 / 群体性格划分 / 关键人物 / 故事走向（可选）'
             }}
           </button>
         </div>
@@ -367,16 +411,70 @@ async function handleImportFile(event: Event) {
           <hr style="border: none; border-top: 1px dashed var(--border); margin: 0.75rem 0;" />
 
           <div class="field">
-            <label>人物共同性格 / 时代民风底色</label>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+              <label>按人物群体划分性格（{{ initialGroups.length }} 个群体，不同群体各自拥有独立性格，不再全员同质）</label>
+              <div style="display: flex; gap: 0.35rem;">
+                <button
+                  type="button"
+                  style="padding: 0.18rem 0.5rem; font-size: 0.78rem;"
+                  @click="seedGroupsFromPreset"
+                >
+                  带入预设势力
+                </button>
+                <button
+                  v-if="!addingGroup"
+                  type="button"
+                  style="padding: 0.18rem 0.5rem; font-size: 0.78rem;"
+                  @click="addingGroup = true"
+                >
+                  + 添加群体
+                </button>
+              </div>
+            </div>
+            <p class="muted" style="margin: 0; font-size: 0.8rem;">
+              未自定义时，系统也会按「官府/帮派/书院/宗族/商行」与「寒门/农家/匠户/书香/商贾/士绅」自动分群赋予不同性格。
+            </p>
+
+            <div v-for="(g, idx) in initialGroups" :key="idx" class="kn-item">
+              <div>
+                <strong>{{ g.name }}</strong>
+                <span class="badge" style="margin-left: 0.3rem;">
+                  {{ g.locationHint === 'city' ? '州城' : g.locationHint === 'town' ? '集镇' : g.locationHint === 'village' ? '村落' : '全境' }}
+                </span>
+                <div class="muted" style="font-size: 0.82rem;">
+                  专属性格：{{ g.sharedTraits.join('、') }}
+                </div>
+              </div>
+              <button type="button" class="danger" style="padding: 0.15rem 0.45rem; font-size: 0.78rem;" @click="removeInitialGroupItem(idx)">删</button>
+            </div>
+
+            <div v-if="addingGroup" class="kn-form">
+              <div class="kn-row">
+                <input v-model="grpName" placeholder="群体名（如：清河州衙、漕帮、青云书院）" style="flex: 1;" />
+                <select v-model="grpLocHint">
+                  <option value="all">全境</option>
+                  <option value="city">州城</option>
+                  <option value="town">集镇</option>
+                  <option value="village">村落</option>
+                </select>
+              </div>
+              <input v-model="grpTraitsText" placeholder="该群体专属性格词（顿号分隔，如：严苛盘查、看重权势、戒备多疑）" />
+              <input v-model="grpDesc" placeholder="群体习俗与行事风格（可选）" />
+              <input v-model="grpAttitude" placeholder="对外态度备注（可选）" />
+              <div style="display: flex; gap: 0.45rem;">
+                <button type="button" class="primary" style="padding: 0.2rem 0.6rem; font-size: 0.82rem;" @click="addInitialGroupItem">确认添加群体</button>
+                <button type="button" style="padding: 0.2rem 0.6rem; font-size: 0.82rem;" @click="addingGroup = false">取消</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>时代社会大风气（宏观环境描述，各群体具体性格以上方划分为准）</label>
             <textarea
               v-model="collectiveEthos"
               rows="2"
-              placeholder="例：民风剽悍重义，对外乡人极度戒备；官场普遍多疑自保，讲体面重宗族"
+              placeholder="例：北境连年兵荒，官民互不信任，各派系皆划地自保"
             ></textarea>
-          </div>
-          <div class="field">
-            <label>全世高频共同性格词（顿号或逗号分隔，开局生成 NPC 时会加权倾向这些特质）</label>
-            <input v-model="commonTraitsText" placeholder="例：多疑、倔强、护短、隐忍" />
           </div>
 
           <hr style="border: none; border-top: 1px dashed var(--border); margin: 0.75rem 0;" />

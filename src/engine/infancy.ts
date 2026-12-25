@@ -158,8 +158,13 @@ export function spawnNewborn(
   let trait1: string;
   let trait2: string;
   [appearance, r] = pickOne(r, pack.appearances);
-  [trait1, r] = pickOne(r, pack.traits);
-  [trait2, r] = pickOne(r, pack.traits);
+  const classTraits =
+    pack.traitsByClass?.[socialClass] && pack.traitsByClass[socialClass].length > 0
+      ? pack.traitsByClass[socialClass]
+      : pack.traits;
+  [trait1, r] = pickOne(r, classTraits);
+  const secondClassPool = classTraits.filter((t) => t !== trait1);
+  [trait2, r] = pickOne(r, secondClassPool.length > 0 ? secondClassPool : classTraits);
 
   const generation = nextSave.generation + 1;
   const fatePoints = Math.min(

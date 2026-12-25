@@ -114,6 +114,7 @@ export interface EraPack {
   givenNamesFemale: string[];
   occupationsByClass: Record<SocialClass, string[]>;
   traits: string[];
+  traitsByClass?: Record<SocialClass, string[]>;
   goals: string[];
   secrets: string[];
   appearances: string[];

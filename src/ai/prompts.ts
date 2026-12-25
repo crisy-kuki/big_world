@@ -11,10 +11,11 @@ export function buildBaseSystemPrompt(slice: AiContextSlice): string {
     `文风要求：${slice.toneOverride || slice.styleTone}。行文简练有画面感，禁用网文套话与现代网络热词，一律使用简体中文。`,
     superRule,
     '【绝对红线】你绝不掷骰、绝不自行决定行动成败、绝不篡改角色属性/金钱/生死数值、绝不凭空编造未出现在上下文中的地名或关键人物。',
+    '【群体性格区分】不同群体各自拥有不同的共同性格与行事风格，人物言行须贴合其所属群体特征卡与个人特质，切忌把所有人物写成同一种性格。',
   ];
 
   if (slice.collectiveEthos) {
-    lines.push(`【世道民风与人物共同性格】${slice.collectiveEthos}`);
+    lines.push(`【时代社会大风气】${slice.collectiveEthos}`);
   }
   if (slice.centralConflict) {
     lines.push(`【时代核心矛盾/暗线】${slice.centralConflict}（叙事、传闻与委托钩子应自然贴近此暗线）`);
@@ -33,7 +34,7 @@ export function formatSliceBrief(slice: AiContextSlice): string {
       ? slice.presentNpcs
           .map(
             (n) =>
-              `- ${n.name}（id:${n.id}，${n.occupation}，性格:${n.traits.join('/')}，心愿:${n.goal}${n.affinityWithPlayer !== undefined ? `，好感:${n.affinityWithPlayer}` : ''}）`,
+              `- ${n.name}（id:${n.id}，${n.occupation}${n.groupNames?.length ? `，所属群体:${n.groupNames.join('/')}` : ''}，性格:${n.traits.join('/')}，心愿:${n.goal}${n.affinityWithPlayer !== undefined ? `，好感:${n.affinityWithPlayer}` : ''}）`,
           )
           .join('\n')
       : '（近旁暂无有名人物）';

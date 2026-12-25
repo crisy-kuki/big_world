@@ -247,6 +247,14 @@ export interface PersonalTraitCard {
   userEdited?: boolean;
 }
 
+export interface InitialGroupInput {
+  name: string;
+  sharedTraits: string[];
+  description?: string;
+  attitudeNote?: string;
+  locationHint?: 'city' | 'town' | 'village' | 'all';
+}
+
 export interface CustomWorldInput {
   premise: string;
   longBackground?: string;
@@ -254,6 +262,9 @@ export interface CustomWorldInput {
   factions?: string;
   customs?: string;
   collectiveEthos?: string;
+  /** Per-group trait definitions (preferred over legacy global commonTraits) */
+  initialGroups?: InitialGroupInput[];
+  /** Legacy optional global trait hints kept only for backward compatibility with old blueprints */
   commonTraits?: string[];
   toneOverride?: string;
   centralConflict?: string;
