@@ -120,9 +120,11 @@ export async function translateFreeAction(
           '  "attribute": "physique|agility|mind|charm",',
           '  "skill": "combat|stealth|perception|persuasion|medicine|survival|lore|craft|trade|intimidate",',
           '  "difficulty": "easy|normal|hard|extreme",',
-          legalExits
-            ? `  "questExitMapping": {"crit_failure":"白名单之一","failure":"白名单之一","success":"白名单之一","crit_success":"白名单之一"} （必须严格选自合法出口白名单：[${legalExits.join(', ')}]）,`
-            : '  "questExitMapping": undefined,',
+          ...(legalExits
+            ? [
+                `  "questExitMapping": {"crit_failure":"白名单之一","failure":"白名单之一","success":"白名单之一","crit_success":"白名单之一"}, // 必须严格选自合法出口白名单：[${legalExits.join(', ')}]`,
+              ]
+            : []),
           '  "sideEffects": [最多2条，可选 kind: moneyDelta(-80~80), hpDelta(-5~3), reputationDelta(-12~12), addFact(summary), affinityDelta(targetNpcId须在场, amount -20~20)],',
           '  "outcomePreview": {"crit_failure":"...","failure":"...","success":"...","crit_success":"..."},',
           '  "outcomeText": {"crit_failure":"...","failure":"...","success":"...","crit_success":"..."}',

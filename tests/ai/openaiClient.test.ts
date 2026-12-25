@@ -160,4 +160,52 @@ describe('openaiClient SSE filtering, idle timeout, and errors (Task P2-2, Revie
     });
     expect(JSON.parse(cleaned)).toEqual({ a: 1 });
   });
+
+  it('auto-retries once without think and response_format on HTTP 400 in both JSON and stream modes', async () => {
+    const seenJsonBodies: Array<Record<string, unknown>> = [];
+    const jsonCompatFetch: typeof fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seenJsonBodies.push(body);
+      if ('think' in body || 'response_format' in body) {
+        return new Response('unknown field think or response_format', { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const jsonOut = await chatCompletionJson(localConfig(), [{ role: 'user', content: 'hi' }], {
+      fetchImpl: jsonCompatFetch,
+    });
+    expect(seenJsonBodies).toHaveLength(2);
+    expect(seenJsonBodies[0].think).toBe(false);
+    expect(seenJsonBodies[0].response_format).toEqual({ type: 'json_object' });
+    expect(seenJsonBodies[1].think).toBeUndefined();
+    expect(seenJsonBodies[1].response_format).toBeUndefined();
+    expect(JSON.parse(jsonOut)).toEqual({ ok: true });
+
+    const seenStreamBodies: Array<Record<string, unknown>> = [];
+    const streamCompatFetch: typeof fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seenStreamBodies.push(body);
+      if ('think' in body) {
+        return new Response('unknown field think', { status: 400 });
+      }
+      return makeSseResponse([
+        'data: {"choices":[{"delta":{"content":"兼容降级成功。"}}]}\n\n',
+        'data: [DONE]\n\n',
+      ]);
+    };
+
+    const streamOut = await chatCompletionStream(
+      localConfig(),
+      [{ role: 'user', content: 'hi' }],
+      () => {},
+      { fetchImpl: streamCompatFetch },
+    );
+    expect(seenStreamBodies).toHaveLength(2);
+    expect(seenStreamBodies[1].think).toBeUndefined();
+    expect(streamOut).toBe('兼容降级成功。');
+  });
 });

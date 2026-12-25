@@ -59,6 +59,40 @@ function buildPayload(
   return payload;
 }
 
+/**
+ * Sends a chat/completions POST and automatically degrades once on HTTP 400
+ * by stripping optional backend-specific fields (`think`, `response_format`)
+ * so LM Studio, vLLM, llama.cpp, and older Ollama work seamlessly out of the box.
+ */
+async function postChatWithCompatRetry(
+  fetchFn: typeof fetch,
+  url: string,
+  headers: Record<string, string>,
+  payload: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Response> {
+  const res = await fetchFn(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (res.status === 400 && ('think' in payload || 'response_format' in payload)) {
+    const compatPayload = { ...payload };
+    delete compatPayload.think;
+    delete compatPayload.response_format;
+    return fetchFn(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(compatPayload),
+      signal,
+    });
+  }
+
+  return res;
+}
+
 function formatHttpError(status: number, bodyText: string): Error {
   if (status === 401 || status === 403) {
     return new Error(`AI 认证失败（HTTP ${status}）：请检查 API Key 是否有效。`);
@@ -109,18 +143,12 @@ export async function chatCompletionJson(
   }, timeoutMs);
 
   try {
-    const res = await fetchFn(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(
-        buildPayload(config, messages, {
-          stream: false,
-          jsonMode: opts.jsonMode ?? true,
-          maxTokens: opts.maxTokens,
-        }),
-      ),
-      signal: controller.signal,
+    const payload = buildPayload(config, messages, {
+      stream: false,
+      jsonMode: opts.jsonMode ?? true,
+      maxTokens: opts.maxTokens,
     });
+    const res = await postChatWithCompatRetry(fetchFn, url, headers, payload, controller.signal);
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -200,18 +228,12 @@ export async function chatCompletionStream(
   };
 
   try {
-    const res = await fetchFn(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(
-        buildPayload(config, messages, {
-          stream: true,
-          jsonMode: false,
-          maxTokens: opts.maxTokens,
-        }),
-      ),
-      signal: controller.signal,
+    const payload = buildPayload(config, messages, {
+      stream: true,
+      jsonMode: false,
+      maxTokens: opts.maxTokens,
     });
+    const res = await postChatWithCompatRetry(fetchFn, url, headers, payload, controller.signal);
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');

@@ -34,10 +34,12 @@ describe('Free-action translator, dynamic nextStageId, pendingRoll save migratio
     return save;
   }
 
-  it('rejects supernatural free actions cleanly without rolling or wasting turns (Review Focus #6)', async () => {
+  it('rejects supernatural free actions cleanly without rolling and omits invalid undefined JSON field when not in quest (Review Focus #6)', async () => {
     let save = makeAdultWorld('free-supernatural-seed');
-    const mockFetch: typeof fetch = async () =>
-      new Response(
+    let capturedPrompt = '';
+    const mockFetch: typeof fetch = async (_url, init) => {
+      capturedPrompt = String(init?.body ?? '');
+      return new Response(
         JSON.stringify({
           choices: [
             {
@@ -52,10 +54,13 @@ describe('Free-action translator, dynamic nextStageId, pendingRoll save migratio
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
+    };
 
     const tr = await translateFreeAction('我御剑飞天召唤天雷劈死山匪', save, pack, activeConfig(), {
       fetchImpl: mockFetch,
     });
+    expect(capturedPrompt).not.toContain('undefined');
+    expect(capturedPrompt).not.toContain('questExitMapping');
     expect(tr.translated.feasible).toBe(false);
 
     const res = dispatchGameCommand(save, { type: 'FREE_ACTION_TRANSLATED', translated: tr.translated }, pack);

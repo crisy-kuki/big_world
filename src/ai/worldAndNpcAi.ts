@@ -4,7 +4,7 @@ import type { EraPack } from '@/types/era';
 import type { QuestOffer } from '@/types/scene';
 import type { LegendEntry, WorldFact, WorldSave } from '@/types/world';
 import { buildAiContextSlice } from '@/engine/contextBuilder';
-import { allocateId, appendEventLog } from '@/engine/eventLog';
+import { allocateId, appendEventLog, appendNarrative } from '@/engine/eventLog';
 import { isAiReady } from './aiConfigStore';
 import { runValidatedJsonTask } from './aiGuard';
 import { chatCompletionStream, type ClientRequestOptions } from './openaiClient';
@@ -150,10 +150,8 @@ export async function expandWorldSetupWithAi(
         { signal: opts.signal, fetchImpl: opts.fetchImpl, maxTokens: 320 },
       );
       if (streamedIntro.trim().length >= 16) {
-        nextSave = {
-          ...nextSave,
-          worldSummary: `${nextSave.worldSummary}\n${streamedIntro.trim()}`,
-        };
+        // Keep decorative AI chronicle in narrativeLog only; never pollute truth worldSummary
+        nextSave = appendNarrative(nextSave, 'narration', `【开篇风物志】${streamedIntro.trim()}`);
       }
     } catch {
       // Streaming intro is purely decorative; ignore failure gracefully
@@ -167,13 +165,64 @@ export async function expandWorldSetupWithAi(
   };
 }
 
+export interface NpcEnrichedFields {
+  appearance: string;
+  traits: string[];
+  goal: string;
+  secret: string;
+}
+
+/**
+ * Safely merges only the 4 descriptive fields onto the LATEST character snapshot
+ * and appends the `ai_npc_enriched` eventLog entry, preventing stale-overwrite
+ * of affinity/location/HP changes that happened while the async AI call was in flight.
+ */
+export function applyNpcEnrichmentToLatestSave(
+  latestSave: WorldSave,
+  npcId: string,
+  fields: NpcEnrichedFields,
+): WorldSave {
+  const latestNpc = latestSave.characters[npcId];
+  if (!latestNpc) return latestSave;
+  const alreadyLogged = latestSave.eventLog.some(
+    (e) => e.type === 'ai_npc_enriched' && e.actorId === npcId,
+  );
+  if (alreadyLogged) return latestSave;
+
+  const mergedSave: WorldSave = {
+    ...latestSave,
+    characters: {
+      ...latestSave.characters,
+      [npcId]: {
+        ...latestNpc,
+        appearance: fields.appearance,
+        traits: fields.traits,
+        goal: fields.goal,
+        secret: fields.secret,
+      },
+    },
+  };
+
+  return appendEventLog(mergedSave, {
+    type: 'ai_npc_enriched',
+    actorId: npcId,
+    locationId: latestNpc.locationId,
+    summary: `AI 补全了【${latestNpc.name}】的人物外貌与隐秘`,
+  });
+}
+
 export async function enrichNpcWithAi(
   save: WorldSave,
   npcId: string,
   pack: EraPack,
   config: AiConfig,
   opts?: ClientRequestOptions,
-): Promise<{ save: WorldSave; usedFallback: boolean; fallbackReason?: string }> {
+): Promise<{
+  save: WorldSave;
+  enrichedFields?: NpcEnrichedFields;
+  usedFallback: boolean;
+  fallbackReason?: string;
+}> {
   const npc = save.characters[npcId];
   if (!npc || !isAiReady(config)) {
     return { save, usedFallback: true };
@@ -209,30 +258,15 @@ export async function enrichNpcWithAi(
     return { save, usedFallback: true, fallbackReason: res.fallbackReason };
   }
 
-  // Strictly preserve all numeric/rule fields (attributes, skills, money, socialClass, relationships)
-  const enriched = {
-    ...npc,
+  const enrichedFields: NpcEnrichedFields = {
     appearance: res.data.appearance,
     traits: res.data.traits,
     goal: res.data.goal,
     secret: res.data.secret,
   };
 
-  let nextSave: WorldSave = {
-    ...save,
-    characters: {
-      ...save.characters,
-      [npc.id]: enriched,
-    },
-  };
-  nextSave = appendEventLog(nextSave, {
-    type: 'ai_npc_enriched',
-    actorId: npc.id,
-    locationId: npc.locationId,
-    summary: `AI 补全了【${npc.name}】的人物外貌与隐秘`,
-  });
-
-  return { save: nextSave, usedFallback: false };
+  const nextSave = applyNpcEnrichmentToLatestSave(save, npc.id, enrichedFields);
+  return { save: nextSave, enrichedFields, usedFallback: false };
 }
 
 export async function polishQuestOffersWithAi(

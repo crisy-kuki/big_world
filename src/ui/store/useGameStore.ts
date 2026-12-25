@@ -12,6 +12,7 @@ import {
   streamSceneNarration,
 } from '@/ai/streamingNarrator';
 import {
+  applyNpcEnrichmentToLatestSave,
   enrichNpcWithAi,
   expandWorldSetupWithAi,
   polishQuestOffersWithAi,
@@ -53,6 +54,7 @@ const legendStreamMap = ref<Record<string, string>>({});
 let sceneStreamSeq = 0;
 let activeSceneAbort: AbortController | null = null;
 let activeFreeActionAbort: AbortController | null = null;
+const enrichingNpcIds = new Set<string>();
 
 const MAJOR_NARRATION_COMMANDS = new Set<GameCommand['type']>([
   'RESOLVE_PENDING_ROLL',
@@ -230,30 +232,40 @@ export function useGameStore() {
     errorMessage.value = null;
     aiNotice.value = null;
     try {
+      const prevPhase = worldSave.value.phase;
       const prevLogLen = worldSave.value.narrativeLog.length;
       const res = dispatchGameCommand(worldSave.value, command, eraPack.value);
       await persist(res.save);
 
-      // Silently enrich NPC on first talk if AI is enabled
+      // Silently enrich NPC on first talk if AI is enabled (field-level merge + eventLog persistence)
       if (command.type === 'TALK_NPC' && aiReady.value) {
         const npcId = command.npcId;
-        const alreadyEnriched = res.save.eventLog.some(
-          (e) => e.type === 'ai_npc_enriched' && e.actorId === npcId,
-        );
+        const alreadyEnriched =
+          enrichingNpcIds.has(npcId) ||
+          res.save.eventLog.some((e) => e.type === 'ai_npc_enriched' && e.actorId === npcId);
         if (!alreadyEnriched) {
-          void enrichNpcWithAi(res.save, npcId, eraPack.value, aiConfig.value).then(async (er) => {
-            if (!er.usedFallback && worldSave.value?.id === er.save.id) {
-              const enrichedNpc = er.save.characters[npcId];
-              await persist({
-                ...worldSave.value,
-                characters: { ...worldSave.value.characters, [npcId]: enrichedNpc },
-              });
-            }
-          });
+          enrichingNpcIds.add(npcId);
+          void enrichNpcWithAi(res.save, npcId, eraPack.value, aiConfig.value)
+            .then(async (er) => {
+              if (!er.usedFallback && er.enrichedFields && worldSave.value?.id === res.save.id) {
+                const merged = applyNpcEnrichmentToLatestSave(
+                  worldSave.value,
+                  npcId,
+                  er.enrichedFields,
+                );
+                if (merged !== worldSave.value) {
+                  await persist(merged);
+                }
+              }
+            })
+            .finally(() => {
+              enrichingNpcIds.delete(npcId);
+            });
         }
       }
 
-      if (command.type === 'TRAVEL' || command.type === 'CONFIRM_PASSING_YEARS') {
+      const enteredAdult = prevPhase !== 'adult' && res.save.phase === 'adult';
+      if (enteredAdult || command.type === 'TRAVEL' || command.type === 'CONFIRM_PASSING_YEARS') {
         polishedOffersMap.value = {};
         void triggerOfferPolishIfReady(res.save);
       }
@@ -375,6 +387,10 @@ export function useGameStore() {
       currentSlotId.value = slotId;
       worldSave.value = loaded;
       polishedOffersMap.value = {};
+      enrichingNpcIds.clear();
+      if (loaded.phase === 'adult' && loaded.pendingRoll === null) {
+        void triggerOfferPolishIfReady(loaded);
+      }
     } catch (err) {
       errorMessage.value = err instanceof Error ? err.message : String(err);
     } finally {
@@ -461,6 +477,7 @@ export function useGameStore() {
 
   function exitToTitle() {
     cancelActiveSceneStream();
+    enrichingNpcIds.clear();
     worldSave.value = null;
     errorMessage.value = null;
     aiNotice.value = null;
