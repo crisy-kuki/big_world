@@ -181,7 +181,7 @@
       "id": "wish_kin",
       "kind": "find_kin",
       "title": "寻回被征走的亲人",
-      "description": "打听乱世中音讯断绝的家人下落，完成两桩以上牵涉旧事的委托。",
+      "description": "拆开旧家书，循军籍或寻访知情人，查明失散族亲的下落。",
       "triggerFlag": "war_conscription"
     },
     {
@@ -203,13 +203,15 @@
       "id": "wish_relic",
       "kind": "relic",
       "title": "探明故人旧物来历",
-      "description": "行走州县、历练两桩委托，拼出家中旧物背后的旧年往事。"
+      "description": "办妥两桩寻物或查案委托，拼出家中旧物背后的旧年往事。",
+      "targetAmount": 2
     },
     {
       "id": "wish_peace",
       "kind": "peace",
       "title": "护住乡邻一方安宁",
-      "description": "清剿祸患、调解纷争，至少办妥两桩庇护乡里的委托。"
+      "description": "通过驱兽、调解、救人或医治，办妥两桩庇护乡里的委托。",
+      "targetAmount": 2
     }
   ],
   "infancyChoices": [

@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue';
+import { computed, ref, toRaw } from 'vue';
 import {
   applyAiInvolvementMode,
   enableLocalAiFromLauncher,
@@ -53,6 +53,38 @@ const isCustomEraPack = ref<boolean>(false);
 const currentSlotId = ref<string>('slot_1');
 const worldSave = ref<WorldSave | null>(null);
 const slots = ref<SaveSlotMeta[]>([]);
+const backups = ref<SaveSlotMeta[]>([]);
+// All components share one world, so their writes must also share one queue.
+let persistQueue: Promise<void> = Promise.resolve();
+let activeRevision: number | null = null;
+
+function slotLabel(meta: SaveSlotMeta) {
+  return `「${meta.worldTitle}」第 ${meta.generation} 世 · ${meta.characterName} · ${meta.year} 年`;
+}
+
+function confirmSlotChange(slotId: string, action: '新建世界' | '导入存档' | '另存分支' | '删除存档' | '恢复备份') {
+  const current = slots.value.find((s) => s.slotId === slotId);
+  const backup = backups.value.find((s) => s.slotId === slotId);
+  if (!current && (action === '新建世界' || action === '另存分支')) return true;
+  const lines = [`确定要在 ${slotId} ${action}吗？`];
+  if (action === '恢复备份' && backup) lines.push(`将恢复${slotLabel(backup)}。`);
+  if (current) {
+    lines.push(`将${action === '删除存档' ? '删除' : '覆盖'}${slotLabel(current)}。`);
+    lines.push('当前进度会保留在标题页的「最近备份」中，每个槽位只保留一份。');
+    if (backup && action !== '恢复备份') lines.push(`已有备份${slotLabel(backup)}将被替换。`);
+  }
+  return window.confirm(lines.join('\n'));
+}
+
+function slotRevision(slotId: string) {
+  return slots.value.find((s) => s.slotId === slotId)?.updatedAt ?? null;
+}
+
+async function saveProgress(slotId: string, save: WorldSave) {
+  const meta = await saveRepository.saveSlot(slotId, save, activeRevision);
+  activeRevision = meta.updatedAt;
+  slots.value = [meta, ...slots.value.filter((slot) => slot.slotId !== slotId)];
+}
 const errorMessage = ref<string | null>(null);
 const busy = ref<boolean>(false);
 const dispatching = ref<boolean>(false);
@@ -297,25 +329,23 @@ export function useGameStore() {
     }).catch(() => {});
   }
 
-  async function refreshSlots() {
-    slots.value = await saveRepository.listSlots();
+  async function refreshSlots(onBlocked?: () => void) {
+    const [current, previous] = await Promise.all([saveRepository.listSlots(onBlocked), saveRepository.listBackups()]);
+    slots.value = current;
+    backups.value = previous;
   }
 
-  let persistQueue: Promise<void> = Promise.resolve();
-
-  async function persist(save: WorldSave, targetSlotId = currentSlotId.value) {
+  async function persist(save: WorldSave) {
     const prev = worldSave.value;
     const myLifecycle = worldLifecycleSeq;
+    const targetSlotId = currentSlotId.value;
     worldSave.value = save;
-    const task = persistQueue.then(async () => {
-      await saveRepository.saveSlot(targetSlotId, save);
-      await refreshSlots();
-    });
+    const task = persistQueue.then(() => saveProgress(targetSlotId, save));
     persistQueue = task.catch(() => {});
     try {
       await task;
     } catch (err) {
-      if (worldSave.value === save && myLifecycle === worldLifecycleSeq) {
+      if (toRaw(worldSave.value) === toRaw(save) && myLifecycle === worldLifecycleSeq) {
         worldSave.value = prev;
       }
       throw err;
@@ -734,7 +764,9 @@ export function useGameStore() {
     undoStack.value = [];
     busy.value = true;
     try {
-      const loaded = await saveRepository.loadSlot(slotId);
+      await persistQueue;
+      const revision = slotRevision(slotId);
+      const loaded = await saveRepository.loadSlot(slotId, revision);
       if (myLifecycle !== worldLifecycleSeq) return;
       if (!loaded) {
         errorMessage.value = '该存档槽位为空。';
@@ -746,6 +778,7 @@ export function useGameStore() {
         isCustomEraPack.value = false;
       }
       currentSlotId.value = slotId;
+      activeRevision = revision;
       setLastPlayedSlotId(slotId);
       worldSave.value = loaded;
       if (loaded.phase === 'adult' && loaded.pendingRoll === null) {
@@ -762,19 +795,23 @@ export function useGameStore() {
     }
   }
 
-  async function deleteSlot(slotId: string) {
-    if (busy.value) return;
+  async function changeTitleSlot(slotId: string, action: '删除存档' | '恢复备份') {
+    if (busy.value || worldSave.value || !confirmSlotChange(slotId, action)) return;
+    const revision = slotRevision(slotId);
+    const backupRevision = backups.value.find((b) => b.slotId === slotId)?.updatedAt;
     const myLifecycle = ++worldLifecycleSeq;
     resetTransientWorldState();
     busy.value = true;
     try {
-      await saveRepository.deleteSlot(slotId);
-      if (myLifecycle !== worldLifecycleSeq) return;
-      if (lastPlayedSlotId.value === slotId) {
-        setLastPlayedSlotId(null);
+      await persistQueue;
+      if (action === '恢复备份') {
+        await saveRepository.restoreBackup(slotId, revision, backupRevision);
+      } else {
+        await saveRepository.deleteSlot(slotId, revision);
       }
-      if (currentSlotId.value === slotId) {
-        worldSave.value = null;
+      if (myLifecycle !== worldLifecycleSeq) return;
+      if (action === '删除存档' && lastPlayedSlotId.value === slotId) {
+        setLastPlayedSlotId(null);
       }
       await refreshSlots();
     } catch (err) {
@@ -789,7 +826,8 @@ export function useGameStore() {
   }
 
   async function startNewWorld(slotId: string, config: WorldCreationConfig) {
-    if (busy.value) return;
+    if (busy.value || !confirmSlotChange(slotId, '新建世界')) return;
+    const revision = slotRevision(slotId);
     const myLifecycle = ++worldLifecycleSeq;
     resetTransientWorldState();
     undoStack.value = [];
@@ -825,10 +863,15 @@ export function useGameStore() {
           save = ensureCharacterTraitCards(save, save.activeCharacterId, 'world_setup');
         }
       }
-      await persist(save, slotId);
+      await persistQueue;
+      if (myLifecycle !== worldLifecycleSeq) return;
+      const meta = await saveRepository.replaceSlot(slotId, save, revision);
+      await refreshSlots();
       if (myLifecycle !== worldLifecycleSeq) return;
       currentSlotId.value = slotId;
+      activeRevision = meta.updatedAt;
       setLastPlayedSlotId(slotId);
+      worldSave.value = save;
     } catch (err) {
       if (myLifecycle === worldLifecycleSeq) {
         errorMessage.value = err instanceof Error ? err.message : String(err);
@@ -909,12 +952,15 @@ export function useGameStore() {
   }
 
   async function importSaveIntoSlot(slotId: string, jsonText: string): Promise<boolean> {
-    if (busy.value) return false;
+    if (busy.value || dispatching.value || !confirmSlotChange(slotId, '导入存档')) return false;
+    const revision = slotRevision(slotId);
     const myLifecycle = ++worldLifecycleSeq;
     busy.value = true;
     errorMessage.value = null;
     try {
-      const imported = await saveRepository.importSaveJson(slotId, jsonText);
+      await persistQueue;
+      if (myLifecycle !== worldLifecycleSeq) return false;
+      const { save: imported, meta } = await saveRepository.importWithMeta(slotId, jsonText, revision);
       if (myLifecycle !== worldLifecycleSeq) return false;
       resetTransientWorldState();
       undoStack.value = [];
@@ -925,6 +971,7 @@ export function useGameStore() {
       }
       currentSlotId.value = slotId;
       setLastPlayedSlotId(slotId);
+      activeRevision = meta.updatedAt;
       worldSave.value = imported;
       await refreshSlots();
       if (imported.phase === 'adult' && imported.pendingRoll === null) {
@@ -980,8 +1027,7 @@ export function useGameStore() {
       const next = transform(before);
       worldSave.value = next;
       try {
-        await saveRepository.saveSlot(currentSlotId.value, next);
-        await refreshSlots();
+        await saveProgress(currentSlotId.value, next);
         if (syncToUndo && undoStack.value.length > 0 && myLifecycle === worldLifecycleSeq) {
           undoStack.value = undoStack.value.map((snap) =>
             snap.id === next.id ? syncToUndo(snap, next) : snap,
@@ -989,7 +1035,7 @@ export function useGameStore() {
         }
         succeeded = true;
       } catch (err) {
-        if (worldSave.value === next && myLifecycle === worldLifecycleSeq) {
+        if (toRaw(worldSave.value) === toRaw(next) && myLifecycle === worldLifecycleSeq) {
           worldSave.value = before;
         }
         throw err;
@@ -1098,6 +1144,8 @@ export function useGameStore() {
       errorMessage.value = '不能另存分支到当前正在游玩的槽位。';
       return false;
     }
+    if (!confirmSlotChange(targetSlotId, '另存分支')) return false;
+    const revision = slotRevision(targetSlotId);
     const myLifecycle = worldLifecycleSeq;
     const expectedWorldId = worldSave.value.id;
     let ok = false;
@@ -1108,7 +1156,7 @@ export function useGameStore() {
         ...JSON.parse(JSON.stringify(latest)) as WorldSave,
         id: `${latest.id}_fork_${Date.now().toString(36)}`,
       };
-      await saveRepository.saveSlot(targetSlotId, forked);
+      await saveRepository.replaceSlot(targetSlotId, forked, revision);
       await refreshSlots();
       ok = true;
     });
@@ -1220,6 +1268,8 @@ export function useGameStore() {
     activeCharacter,
     currentScene,
     slots,
+    backups,
+    slotLabel,
     errorMessage,
     busy,
     dispatching,
@@ -1266,7 +1316,8 @@ export function useGameStore() {
     discoverNewGroupHere,
     clearUnreadCodex,
     loadSlot,
-    deleteSlot,
+    deleteSlot: (slotId: string) => changeTitleSlot(slotId, '删除存档'),
+    restoreBackup: (slotId: string) => changeTitleSlot(slotId, '恢复备份'),
     startNewWorld,
     infancyChoose,
     infancyQuickEcho,

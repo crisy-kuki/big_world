@@ -9,7 +9,7 @@ import {
 } from './constants';
 import { getSceneInnerVoice } from './innerVoice';
 import { peekOracleSeed } from './oracleEngine';
-import { getLegalQuestExits } from './questEngine';
+import { getFocusedQuest, getLegalQuestExits, getRequiredLocationForQuestStage } from './questEngine';
 
 /**
  * Deterministically builds a compact, truth-only context slice for AI calls.
@@ -67,12 +67,15 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
       };
     });
 
-  const activeQuestRecord = save.activeQuests.find((q) => q.status === 'active');
+  const activeQuestRecord = getFocusedQuest(save, pack);
   let activeQuest: AiContextSlice['activeQuest'];
   if (activeQuestRecord) {
     const arch = pack.questArchetypes.find((a) => a.id === activeQuestRecord.archetypeId);
     const stage = arch?.stages.find((s) => s.id === activeQuestRecord.currentStageId);
     if (stage) {
+      const required = getRequiredLocationForQuestStage(activeQuestRecord, pack);
+      const target = save.map.locations.find((l) => l.id === (required ?? activeQuestRecord.targetLocationId));
+      const travelNote = required && required !== loc.id ? `（须先赶赴【${target?.name ?? '目的地'}】）` : '';
       activeQuest = {
         id: activeQuestRecord.id,
         title: activeQuestRecord.title,
@@ -80,10 +83,7 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
         giverName: activeQuestRecord.giverName,
         stageId: stage.id,
         stageTitle: stage.title,
-        stageDescription: stage.description.replace(
-          /\{target\}/g,
-          save.map.locations.find((l) => l.id === activeQuestRecord.targetLocationId)?.name ?? '目的地',
-        ),
+        stageDescription: stage.description.replace(/\{target\}/g, target?.name ?? '目的地') + travelNote,
         legalNextStageIds: getLegalQuestExits(activeQuestRecord, pack),
       };
     }

@@ -235,12 +235,15 @@ export function runBalanceSimulation(options?: {
       const scene = buildCurrentScene(save, pack);
       const bury = scene.actions.find((a) => a.id === 'af_bury');
       const loot = scene.actions.find((a) => a.id === 'af_loot');
-      const legacy = scene.actions.find((a) => a.id === 'af_legacy');
+      const legacy = scene.actions.find((a) => a.payload.verb === 'accept_legacy' && !a.disabled);
       const chosen = bury ?? loot ?? legacy;
       if (chosen) {
         save = dispatchGameCommand(
           save,
-          { type: 'AFTERMATH_ACTION', verb: chosen.payload.verb as never },
+          {
+            type: 'AFTERMATH_ACTION', verb: chosen.payload.verb as 'bury' | 'loot' | 'accept_legacy',
+            hookId: typeof chosen.payload.hookId === 'string' ? chosen.payload.hookId : undefined,
+          },
           pack,
         ).save;
       } else {

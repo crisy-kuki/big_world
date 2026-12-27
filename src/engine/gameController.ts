@@ -2,6 +2,7 @@ import type { EraPack } from '@/types/era';
 import type { GameCommand, SceneView } from '@/types/scene';
 import type { WorldSave } from '@/types/world';
 import { discoverEncounterGroupCard, ensureCharacterTraitCards } from './codexEngine';
+import { teachFamily } from './familyTeaching';
 import {
   chooseReincarnate,
   chooseTakeover,
@@ -17,6 +18,8 @@ import {
   startQuickPredecessorEcho,
 } from './infancy';
 import { defaultNarrator, type NarratorPort } from './narrator';
+import { commitSearchRoll, pursueKin } from './kinSearch';
+import { establishTrade, practiceTrade } from './profession';
 import {
   acceptQuest,
   checkWishCompletion,
@@ -100,9 +103,14 @@ export function dispatchGameCommand(
         if (nextSave.phase === 'adult') {
           nextSave = ensureCharacterTraitCards(nextSave, nextSave.activeCharacterId, 'world_setup');
         }
+      } else if (pending.purpose === 'kin_search') {
+        nextSave = commitSearchRoll(save, command.rollId, command.decision, pack);
+        if (nextSave.characters[nextSave.activeCharacterId].hp <= 0) {
+          nextSave = triggerNearDeathCheck(nextSave, '寻亲途中负伤');
+        }
       } else if (pending.purpose === 'quest') {
         const res = commitQuestRoll(save, command.rollId, command.decision, pack);
-        nextSave = checkWishCompletion(res.save);
+        nextSave = checkWishCompletion(res.save, pack);
         if (res.needsNearDeathCheck) {
           nextSave = triggerNearDeathCheck(nextSave, '执行委托途中重伤');
         }
@@ -110,7 +118,7 @@ export function dispatchGameCommand(
         nextSave = commitCombatRoll(save, command.rollId, command.decision).save;
       } else if (pending.purpose === 'adult_action') {
         const ar = commitAdultActionRoll(save, command.rollId, command.decision, pack);
-        nextSave = checkWishCompletion(ar.save);
+        nextSave = checkWishCompletion(ar.save, pack);
         if (ar.needsNearDeathCheck) {
           nextSave = triggerNearDeathCheck(nextSave, ar.cause);
         }
@@ -148,6 +156,10 @@ export function dispatchGameCommand(
 
     case 'FORM_BOND':
       nextSave = formBondWithNpc(save, command.npcId, command.bondKind, pack);
+      break;
+
+    case 'TEACH_FAMILY':
+      nextSave = teachFamily(save, command.npcId, command.skill, pack);
       break;
 
     case 'USE_ITEM':
@@ -234,6 +246,16 @@ export function dispatchGameCommand(
       nextSave = openEstateCache(save, command.estateId);
       break;
 
+    case 'PRACTICE_TRADE':
+      nextSave = practiceTrade(save, command.trade, pack);
+      break;
+    case 'ESTABLISH_TRADE':
+      nextSave = establishTrade(save, command.groupId, pack);
+      break;
+    case 'KIN_SEARCH':
+      nextSave = pursueKin(save, command.action, pack);
+      break;
+
     case 'CHOOSE_WISH':
       nextSave = chooseAdultWish(
         save,
@@ -252,7 +274,7 @@ export function dispatchGameCommand(
       break;
 
     case 'AFTERMATH_ACTION':
-      nextSave = performAftermathAction(save, command.verb, pack);
+      nextSave = performAftermathAction(save, command.verb, pack, command.hookId);
       break;
 
     case 'FREE_ACTION_TRANSLATED':
@@ -260,7 +282,7 @@ export function dispatchGameCommand(
       break;
 
     case 'CHOOSE_TAKEOVER':
-      nextSave = chooseTakeover(save, command.candidateId);
+      nextSave = chooseTakeover(save, command.candidateId, pack);
       break;
 
     case 'CHOOSE_REINCARNATE':
@@ -292,7 +314,7 @@ export function dispatchGameCommand(
     nextSave.phase === 'passing_years' ||
     nextSave.phase === 'aftermath'
   ) {
-    nextSave = checkWishCompletion(nextSave);
+    nextSave = checkWishCompletion(nextSave, pack);
   }
 
   return {

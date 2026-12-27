@@ -155,7 +155,7 @@ const FOLKLORE_EVENTS: WorldEventEntry[] = [
     title: '阴瘴缠身',
     text: '旧河滩泛起冷瘴，你染上寒热往来之症，卧床多日才缓过气来。',
     factSummary: '河滩阴瘴四起，城郊多人染寒热怪病。',
-    effects: { hpDelta: -4, addScar: { name: '旧年阴寒病根', maxHpPenalty: 1 } },
+    effects: { hpDelta: -4, factTag: 'plague', addScar: { name: '旧年阴寒病根', maxHpPenalty: 1 } },
   },
   {
     id: 'fk_h_f',

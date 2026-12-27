@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const emitWorld = defineEmits<{worlds: []}>();
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { polishWishCandidatesWithAi } from '@/ai/worldAndNpcAi';
 import {
@@ -33,6 +34,7 @@ import {
   weatherParticlesEnabled,
 } from '@/ui/canvas/weatherParticles';
 import ClockRings from '@/ui/components/ClockRings.vue';
+import LifeThread from '@/ui/components/LifeThread.vue';
 import LocalMapCanvas from '@/ui/components/LocalMapCanvas.vue';
 import RollConfirmBar from '@/ui/components/RollConfirmBar.vue';
 import WorldMapCanvas from '@/ui/components/WorldMapCanvas.vue';
@@ -55,7 +57,7 @@ const WorldCodexModal = defineAsyncComponent(() => import('@/ui/components/World
 const store = useGameStore();
 const mapMode = ref<'world' | 'local'>('world');
 const showCharPanel = ref(false);
-const charPanelInitialTab = ref<'character' | 'relations' | 'quests'>('character');
+const charPanelInitialTab = ref<'character' | 'relations' | 'quests' | 'career'>('character');
 const showLegacyModal = ref(false);
 const showAiModal = ref(false);
 const showCodexModal = ref(false);
@@ -125,7 +127,7 @@ const canUseFreeInput = computed(
   () => store.aiReady.value && save.value.phase === 'adult' && !actionsLocked.value,
 );
 const freeActionSuggestions = computed(() =>
-  save.value.phase === 'adult' ? buildFreeActionSuggestions(save.value) : [],
+  save.value.phase === 'adult' ? buildFreeActionSuggestions(save.value, store.eraPack.value) : [],
 );
 const canManualRepolishScene = computed(
   () =>
@@ -213,13 +215,6 @@ watch([narrativeFilter, narrativeSearch], () => {
   void nextTick(() => handleLogScroll());
 });
 
-watch(
-  () => filteredNarrativeLog.value.length,
-  () => {
-    void nextTick(() => handleLogScroll());
-  },
-);
-
 async function commitPlayerNotes() {
   const trimmed = notesDraft.value.slice(0, 600);
   if (trimmed === (save.value.playerNotes ?? '')) {
@@ -266,13 +261,11 @@ function loadOlderLogs(all = false) {
   });
 }
 
+// Check the reader's position before Vue lays out the new text.
 watch(
-  () => save.value.narrativeLog.length,
-  async () => {
-    await nextTick();
-    if (isNearBottom.value && logContainerRef.value) {
-      logContainerRef.value.scrollTop = logContainerRef.value.scrollHeight;
-    }
+  () => save.value.narrativeLog.at(-1)?.id,
+  () => {
+    if (isNearBottom.value) void nextTick(scrollLogToBottom);
   },
   { immediate: true },
 );
@@ -341,7 +334,7 @@ async function handlePickAdultWish(wishId: string) {
   polishedWishOverrides.value = {};
 }
 
-function openCharPanel(tab: 'character' | 'relations' | 'quests' = 'character') {
+function openCharPanel(tab: 'character' | 'relations' | 'quests' | 'career' = 'character') {
   playPageTurn();
   showPrefsMenu.value = false;
   charPanelInitialTab.value = tab;
@@ -510,7 +503,11 @@ async function handleAction(action: SceneAction) {
   } else if (action.kind === 'combat') {
     await store.dispatch({ type: 'COMBAT_ACTION', stance: action.payload.stance as never });
   } else if (action.kind === 'aftermath') {
-    await store.dispatch({ type: 'AFTERMATH_ACTION', verb: action.payload.verb as never });
+    await store.dispatch({
+      type: 'AFTERMATH_ACTION',
+      verb: action.payload.verb as 'bury' | 'loot' | 'report' | 'accept_legacy' | 'leave',
+      hookId: typeof action.payload.hookId === 'string' ? action.payload.hookId : undefined,
+    });
   } else if (action.kind === 'trace') {
     await store.dispatch({
       type: 'INTERACT_TRACE',
@@ -706,7 +703,7 @@ onBeforeUnmount(() => {
         <span class="badge">{{ save.year }} 年 · {{ SEASON_LABELS[save.season] }}</span>
         <span class="badge">第 {{ save.generation }} 世</span>
         <span v-if="save.phase === 'combat'" class="badge crit_failure">交锋中</span>
-        <span v-else-if="save.phase === 'aftermath'" class="badge failure">后事决断</span>
+        <span v-else-if="save.phase === 'aftermath'" class="badge failure">{{ save.aftermathState?.isRetirement ? '前辈交托' : '后事决断' }}</span>
         <span v-if="save.ironman" class="badge crit_failure" title="铁人模式：不可悔棋">铁人</span>
       </div>
       <div class="top-right">
@@ -729,6 +726,8 @@ onBeforeUnmount(() => {
         </button>
         <button title="关系网与跨世谱系（快捷键 G）" @click="openCharPanel('relations')">关系网 / 谱系</button>
         <button title="角色、背包、把柄与祖宅（快捷键 C）" @click="openCharPanel('character')">角色 / 委托</button>
+        <button @click="openCharPanel('career')">营生与家门</button>
+        <button @click="emitWorld('worlds')">演化世界分支</button>
         <button title="历代生平、时间轴与存档（快捷键 L）" @click="openLegacyModal">历代 / 传说 / 存档</button>
 
         <div ref="prefsWrapRef" class="prefs-wrap">
@@ -882,6 +881,7 @@ onBeforeUnmount(() => {
           <WorldMapCanvas
             v-if="mapMode === 'world'"
             :save="save"
+            :quests="scene.activeQuestsSummary"
             :disabled="actionsLocked || save.phase !== 'adult'"
             @zoom-local="mapMode = 'local'"
             @travel="(dest, multiHop) => store.dispatch({ type: 'TRAVEL', destLocationId: dest, multiHop })"
@@ -1235,7 +1235,7 @@ onBeforeUnmount(() => {
           style="flex-direction: column; align-items: stretch; gap: 0.4rem;"
         >
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
-            <strong class="serif">初入成年 · 择一立此生心愿（三选一）</strong>
+            <strong class="serif">{{ save.generation === 1 ? '初入成年' : '新世立志' }} · 择一立此生心愿</strong>
             <button
               v-if="store.aiReady.value"
               type="button"
@@ -1292,6 +1292,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <LifeThread
+          v-if="save.phase === 'adult' && pc.wish && !save.pendingWishChoices?.length && !save.activeTroubleCrisis"
+          :save="save"
+          :pack="store.eraPack.value"
+          :disabled="actionsLocked"
+          @command="store.dispatch"
+        />
         <div class="action-buttons">
           <button
             v-for="(act, idx) in scene.actions"
@@ -1463,9 +1470,11 @@ onBeforeUnmount(() => {
     <CharacterPanels
       v-if="showCharPanel"
       :save="save"
+      :quests="scene.activeQuestsSummary"
       :disabled="actionsLocked"
       :ai-ready="store.aiReady.value"
       :initial-tab="charPanelInitialTab"
+      @command="store.dispatch"
       @close="showCharPanel = false"
       @open-codex="showCharPanel = false; openCodex()"
       @locate-local="showCharPanel = false; mapMode = 'local'"
@@ -1663,6 +1672,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow-y: auto;
   padding: 0.85rem 1.05rem;
 }
 .scene-banner {
@@ -1770,7 +1780,7 @@ onBeforeUnmount(() => {
 .nar-scroll-wrap {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: 6.5rem;
   display: flex;
   flex-direction: column;
 }
@@ -1846,6 +1856,8 @@ onBeforeUnmount(() => {
   margin-right: 0.55rem;
 }
 .action-dock {
+  max-height: 45vh;
+  overflow-y: auto;
   padding: 0.7rem 0.95rem;
   display: flex;
   flex-direction: column;

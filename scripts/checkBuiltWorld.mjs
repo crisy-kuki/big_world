@@ -1,0 +1,46 @@
+import {preview} from 'vite';
+import {chromium,expect} from '@playwright/test';
+const server=await preview({preview:{host:"127.0.0.1",port:5436,strictPort:true},logLevel:'error'});
+let browser;
+try{
+  browser=await chromium.launch({channel:'chrome',headless:true});
+  const page=await browser.newPage();
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  const click=name=>page.getByRole('button',{name,exact:true}).click({timeout:7000});
+  await page.goto('http://127.0.0.1:5436/#worlds');
+  await page.locator('.rules-edit input[type=file]').setInputFiles('docs/examples/transfer-on.json',{timeout:7000});
+  await expect(page.getByLabel('规则书名称')).toHaveValue('规则对照 · 授权开放');
+  await click('进入演化世界');
+  await page.getByLabel('自由行动').fill('请求授权 传递记录 甲二，然后共忆 甲二，然后前往 C');
+  await click('执行行动');
+  await expect(page.locator('.scene h2')).toContainText('C');
+  await page.reload();
+  await page.getByRole('button',{name:/继续 规则对照/}).click({timeout:7000});
+  await expect(page.locator('.scene h2')).toContainText('C');
+  await page.getByText('自身经历与关系',{exact:true}).click();
+  await expect(page.locator('.scene')).toContainText('知识　方法甲');
+  await click('返回标题页');
+  await page.locator('.field').filter({hasText:'世界随机种子'}).locator('input').first().fill('playability-2');
+  await page.getByRole('button',{name:/成年直接出发/}).click();
+  await page.getByRole('button',{name:/开启新世界并随机出生/}).click();
+  await click('演化世界分支');
+  await click('从当前进度创建分支');
+  await expect(page.locator('section.classic')).toBeVisible();
+  await page.getByLabel('自由行动').fill('调查');
+  await click('执行行动');
+  await expect(page.getByLabel('自由行动')).toHaveValue('');
+  const date=page.locator('section.classic header small');
+  const before=await date.innerText();
+  const year=Number(before.match(/(\d+) 年第/)?.[1]);
+  expect(year).toBeGreaterThan(0);
+  const worker=page.waitForEvent('worker',{predicate:w=>w.url().includes('classic.worker'),timeout:15000});
+  await click('度过一年');
+  await worker;
+  await expect(date).toContainText((year+1)+' 年第',{timeout:25000});
+  expect(errors).toEqual([]);
+  console.log('production: consent, worker, travel, snapshot reload and classic worker OK. Errors:',errors.length);
+}finally{
+  if(browser)await browser.close();
+  await new Promise(resolve=>server.httpServer.close(resolve));
+}

@@ -11,6 +11,7 @@ import { evaluateD20Tier } from './dice';
 import { allocateId, appendEventLog, appendNarrative } from './eventLog';
 import { applyLocationStatusTag } from './locationStatus';
 import { nextInt, pickWeighted } from './prng';
+import { beginRegionalDevelopment } from './regionalDevelopments';
 
 export interface WorldDiceOutcome {
   domain: WorldDomain;
@@ -230,9 +231,13 @@ export function applyWorldEventEffects(
   if (phase === 'adult') {
     if (event.tier === 'crit_failure') {
       if (eff.factTag === 'famine' || eff.factTag === 'flood' || eff.addFlag === 'famine') {
-        nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'famine_strain', event.title);
-      } else if (event.domain === 'war' || event.domain === 'wildlife') {
+        nextSave = beginRegionalDevelopment(nextSave, updated.locationId, 'famine', event.title);
+      } else if (event.domain === 'war') {
+        nextSave = beginRegionalDevelopment(nextSave, updated.locationId, 'war', event.title);
+      } else if (event.domain === 'wildlife') {
         nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'bandit_plague', event.title);
+      } else if (eff.addFlag === 'plague_scare' || eff.factTag === 'plague') {
+        nextSave = beginRegionalDevelopment(nextSave, updated.locationId, 'epidemic', event.title);
       } else if (event.domain === 'health') {
         nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'recovering', event.title);
       }
@@ -282,7 +287,9 @@ export function applyWorldEventEffects(
         }
       }
     } else if (event.tier === 'crit_success') {
-      if (event.domain === 'weather' || eff.addFlag === 'good_harvest') {
+      if (eff.addFlag === 'good_harvest') {
+        nextSave = beginRegionalDevelopment(nextSave, updated.locationId, 'harvest', event.title);
+      } else if (event.domain === 'weather') {
         nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'trade_boom', event.title);
       } else if (event.domain === 'war') {
         nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'peaceful_order', event.title);

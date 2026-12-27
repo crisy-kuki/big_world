@@ -1,4 +1,4 @@
-import type { Character } from '@/types/character';
+import type { Character, Wish } from '@/types/character';
 import type { EraPack } from '@/types/era';
 import type {
   Biography,
@@ -353,8 +353,8 @@ export function retireCharacter(
     },
   };
 
-  // Convert any active quests into legacy hooks so they do not bleed into the next generation
-  const questConv = convertQuestsOnDeath(nextSave, pcId, pack);
+  // A living predecessor can offer unfinished business without creating a death record.
+  const questConv = convertQuestsOnDeath(nextSave, pcId, pack, true);
   nextSave = questConv.save;
 
   // Seal heirloom + parting words into an intact local estate cache if one exists, otherwise spawn a relic trace
@@ -698,9 +698,48 @@ export function settleDeath(
   return nextSave;
 }
 
+function takeoverWishes(save: WorldSave, previous: Character, candidate: Character, pack?: EraPack) {
+  let nextSave = save;
+  const choices: Wish[] = [];
+  const add = (wish: Omit<Wish, 'id' | 'completed'>) => {
+    const alloc = allocateId(nextSave, 'wish');
+    nextSave = alloc.save;
+    choices.push({ ...wish, id: alloc.id, completed: false });
+  };
+  const oldWish = previous.wish;
+  if (oldWish?.kind === 'find_kin' && !oldWish.completed && oldWish.search) {
+    add({
+      ...oldWish,
+      title: `续寻亲人 · ${oldWish.search.name}`,
+      description: `接过${previous.name}的线索，继续查访${oldWish.search.name}的下落。`,
+    });
+  }
+
+  // Pick goals native to this era. A prosperous successor should still have something to earn.
+  const first = ['merchant', 'peasant', 'destitute'].includes(candidate.socialClass) ? 'wealth' : 'renown';
+  const templates = pack?.wishTemplates ?? [];
+  const personal = templates.filter(t => t.kind !== 'find_kin' && !t.triggerFlag);
+  for (const tpl of [...templates.filter(t => t.kind === first), ...personal, ...templates]) {
+    if (choices.length === 3) break;
+    if (tpl.kind === 'find_kin' || choices.some(w => w.kind === tpl.kind)) continue;
+    if (tpl.kind === 'wealth' && candidate.money >= (tpl.targetAmount ?? 350)) continue;
+    if (tpl.kind === 'renown' && candidate.reputation >= (tpl.targetAmount ?? 30)) continue;
+    add({ title: tpl.title, description: tpl.description, kind: tpl.kind, targetAmount: tpl.targetAmount });
+  }
+  if (choices.length < 2 && !choices.some(w => w.kind === 'wealth')) {
+    const targetAmount = Math.max(350, candidate.money + 150);
+    add({ kind: 'wealth', title: '攒下安家钱', description: `凭一身本领攒够 ${targetAmount} 钱，安顿家业。`, targetAmount });
+  }
+  if (choices.length < 2) {
+    add({ kind: 'renown', title: '立足乡里', description: '解人之困，让名声达到 30。', targetAmount: 30 });
+  }
+  return { save: nextSave, choices };
+}
+
 export function chooseTakeover(
   save: WorldSave,
   candidateId: string,
+  pack?: EraPack,
 ): WorldSave {
   if (save.phase !== 'death_settlement' || !save.deathSettlementState) {
     throw new Error('当前不在死亡结算阶段，无法接替。');
@@ -726,6 +765,7 @@ export function chooseTakeover(
     (h) => h.deceasedId === ds.deceasedId && !h.accepted && !h.dismissed,
   );
 
+  const wishes = takeoverWishes(save, deceased, cand, pack);
   const effectiveTrouble = cand.trouble ?? candMeta.assignedTrouble;
   const successor: Character = {
     ...cand,
@@ -738,6 +778,8 @@ export function chooseTakeover(
     isPlayerControlled: true,
     generation: nextGen,
     fatePoints: Math.min(BASELINE.maxFatePoints, carriedFate),
+    wish: wishes.choices[0],
+    goal: wishes.choices[0].title,
     trouble: effectiveTrouble,
     backgroundCard: {
       title: `接替者 · ${SOCIAL_CLASS_LABELS[cand.socialClass]}${cand.occupation}`,
@@ -750,16 +792,16 @@ export function chooseTakeover(
     },
   };
 
-  const nextPhase = ds.isRetirement ? 'adult' : 'aftermath';
+  const nextPhase = ds.isRetirement && !legacyHook ? 'adult' : 'aftermath';
   let nextSave: WorldSave = {
-    ...save,
+    ...wishes.save,
     generation: nextGen,
     activeCharacterId: successor.id,
     phase: nextPhase,
     pendingRoll: null,
     lastResolvedRoll: undefined,
     passingYearsPrompt: undefined,
-    pendingWishChoices: undefined,
+    pendingWishChoices: wishes.choices,
     activeTroubleCrisis: undefined,
     knownSecretNpcIds: undefined,
     deathSettlementState: undefined,
@@ -768,12 +810,13 @@ export function chooseTakeover(
       ...save.characters,
       [successor.id]: successor,
     },
-    aftermathState: ds.isRetirement
+    aftermathState: nextPhase === 'adult'
       ? undefined
       : {
           deceasedId: deceased.id,
           deceasedName: deceased.name,
-          traceId: trace?.id ?? '',
+          isRetirement: ds.isRetirement,
+          traceId: ds.isRetirement ? '' : (trace?.id ?? ''),
           locationId: ds.locationId,
           legacyHook,
           resolved: false,
@@ -802,11 +845,15 @@ export function performAftermathAction(
   save: WorldSave,
   verb: 'bury' | 'loot' | 'report' | 'accept_legacy' | 'leave',
   pack: EraPack,
+  hookId?: string,
 ): WorldSave {
   if (save.phase !== 'aftermath' || !save.aftermathState) {
     throw new Error('当前不在后事处理阶段。');
   }
   const af = save.aftermathState;
+  if (af.isRetirement && verb !== 'accept_legacy' && verb !== 'leave') {
+    throw new Error('前辈仍健在，请选择接手委托或辞行。');
+  }
   let nextSave = save;
 
   if (verb === 'bury') {
@@ -856,11 +903,14 @@ export function performAftermathAction(
   }
 
   if (verb === 'accept_legacy') {
-    if (!af.legacyHook) return appendNarrative(nextSave, 'system', '当前没有可承接的遗愿。');
-    nextSave = acceptLegacyHookAsQuest(nextSave, af.legacyHook.id, pack);
+    const selectedId = hookId ?? af.legacyHook?.id;
+    const available = nextSave.legacyHooks.filter(h => h.deceasedId === af.deceasedId && !h.accepted && !h.dismissed);
+    const selected = available.find(h => h.id === selectedId);
+    if (!selected) return appendNarrative(nextSave, 'system', '这桩委托已不在待接之列。');
+    nextSave = acceptLegacyHookAsQuest(nextSave, selected.id, pack);
     nextSave = {
       ...nextSave,
-      aftermathState: { ...af, legacyHook: undefined, resolved: true },
+      aftermathState: { ...af, legacyHook: available.find(h => h.id !== selected.id), resolved: true },
     };
     return nextSave;
   }
@@ -870,6 +920,9 @@ export function performAftermathAction(
       ...nextSave,
       phase: 'adult',
       aftermathState: undefined,
+      legacyHooks: nextSave.legacyHooks.map(h =>
+        h.deceasedId === af.deceasedId && !h.accepted ? { ...h, dismissed: true } : h,
+      ),
     };
   }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CURRENT_SCHEMA_VERSION, VALID_LOCATION_STATUS_TAGS } from '@/engine/constants';
+import { createEmptySkills } from '@/engine/worldGen';
 import type { LocationStatusTag, WorldSave } from '@/types/world';
 
 const worldPhaseSchema = z.enum([
@@ -15,6 +16,7 @@ const pendingRollSchema = z
   .object({
     rollId: z.string().min(1),
     purpose: z.enum([
+      'kin_search',
       'infancy',
       'quest',
       'adult_action',
@@ -87,6 +89,22 @@ const locationNodeSchema = z
   })
   .passthrough();
 
+const wishSchema = z.object({
+  kind: z.enum(['find_kin', 'wealth', 'renown', 'relic', 'peace', 'avenge']),
+  completed: z.boolean(),
+  search: z.object({
+    name: z.string().min(1),
+    startedYear: z.number().int(),
+    originId: z.string().min(1),
+    homeId: z.string().min(1),
+    archiveId: z.string().min(1),
+    refugeId: z.string().min(1),
+    stage: z.enum(['archive', 'refuge', 'resolved']),
+    evidence: z.enum(['roster', 'witness', 'rumor']).optional(),
+    ending: z.enum(['home', 'hide', 'report', 'memorial']).optional(),
+  }).optional(),
+}).passthrough();
+
 const characterSchema = z
   .object({
     id: z.string().min(1),
@@ -94,6 +112,13 @@ const characterSchema = z
     birthYear: z.number().int(),
     locationId: z.string().min(1),
     occupation: z.string(),
+    career: z.object({
+      trade: z.enum(['craft', 'trade', 'medicine', 'lore', 'combat', 'survival', 'persuasion']),
+      jobs: z.number().int().nonnegative(),
+      baseId: z.string().min(1).optional(),
+      sponsorId: z.string().min(1).optional(),
+    }).optional(),
+    wish: wishSchema.optional(),
     hp: z.number(),
     maxHp: z.number().min(1),
     money: z.number(),
@@ -143,6 +168,15 @@ const worldSaveSchema = z
       roads: z.array(z.record(z.unknown())),
     }),
     characters: z.record(characterSchema),
+    pendingWishChoices: z.array(wishSchema).optional(),
+    regionalDevelopments: z.array(z.object({
+      kind: z.enum(['war', 'famine', 'epidemic', 'harvest']),
+      locationId: z.string().min(1),
+      startedYear: z.number().int(),
+      spreadFromId: z.string().min(1).optional(),
+      delayed: z.boolean().optional(),
+      recovering: z.boolean().optional(),
+    })).optional(),
     activeQuests: z.array(z.record(z.unknown())),
     trackedQuestId: z.string().optional(),
     completedQuestIds: z.array(z.string()),
@@ -166,6 +200,32 @@ const worldSaveSchema = z
   })
   .passthrough()
   .superRefine((save, ctx) => {
+    const places = new Set(save.map.locations.map(l => l.id));
+    const wishes = [...(save.pendingWishChoices ?? [])];
+    for (const ch of Object.values(save.characters)) {
+      if (ch.career?.baseId && !places.has(ch.career.baseId)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['characters', ch.id, 'career'], message: '立业地点不存在' });
+      }
+      if (ch.wish) wishes.push(ch.wish);
+    }
+    for (const wish of wishes) {
+      const search = wish.search;
+      if (!search) continue;
+      if (wish.kind !== 'find_kin' || !save.characters[search.originId] || search.startedYear > save.year ||
+          ![search.homeId, search.refugeId, search.archiveId].every(id => places.has(id)) ||
+          (search.stage === 'resolved') !== wish.completed || !!search.ending !== wish.completed) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['wish', 'search'], message: '寻亲线索与世界不符' });
+      }
+    }
+    if (save.pendingRoll?.purpose === 'kin_search') {
+      const roll = save.pendingRoll;
+      const ch = save.characters[save.activeCharacterId];
+      if (!ch || roll.actorId !== ch.id || save.phase !== 'adult' || ch.wish?.search?.stage !== 'archive' ||
+          roll.context.wishId !== ch.wish.id || ch.locationId !== ch.wish.search.archiveId ||
+          !['records', 'contacts'].includes(String(roll.context.action))) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['pendingRoll'], message: '寻亲检定与当前人物或地点不符' });
+      }
+    }
     if (!save.characters[save.activeCharacterId]) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -247,12 +307,20 @@ export function migrateSave(raw: unknown): WorldSave {
     throw new Error(`存档字段校验失败（${path}）：${firstIssue?.message ?? '结构不完整'}`);
   }
 
+  const { locations } = parsed.data.map;
+  const locIdSet = new Set(locations.map(l => l.id));
+  const settlements = new Set(locations.filter(l => l.kind !== 'wilderness').map(l => l.id));
+  const fallbackHome = locations.find(l => settlements.has(l.id))?.id ?? locations[0].id;
   const normalizedChars: Record<string, unknown> = {};
   for (const [cid, ch] of Object.entries(parsed.data.characters)) {
     const rawFam =
       ch.family && typeof ch.family === 'object' ? (ch.family as Record<string, unknown>) : {};
     normalizedChars[cid] = {
       ...ch,
+      homeLocationId: typeof ch.homeLocationId === 'string' && locIdSet.has(ch.homeLocationId)
+        ? ch.homeLocationId
+        : settlements.has(ch.locationId) ? ch.locationId : fallbackHome,
+      skills: { ...createEmptySkills(), ...ch.skills },
       retired: ch.retired === true ? true : undefined,
       family: {
         parentIds: Array.isArray(rawFam.parentIds) ? rawFam.parentIds : [],
@@ -265,7 +333,6 @@ export function migrateSave(raw: unknown): WorldSave {
     };
   }
 
-  const locIdSet = new Set(parsed.data.map.locations.map((l) => l.id));
   const seenClockIds = new Set<string>();
   const normalizedClocks = Array.isArray((parsed.data as Record<string, unknown>).clocks)
     ? ((parsed.data as Record<string, unknown>).clocks as Array<Record<string, unknown>>)
@@ -333,6 +400,8 @@ export function migrateSave(raw: unknown): WorldSave {
 
   const normalized = {
     ...parsed.data,
+    pendingWishChoices: parsed.data.characters[parsed.data.activeCharacterId].wish?.completed
+      ? undefined : parsed.data.pendingWishChoices,
     characters: normalizedChars,
     biographies: normalizedBios,
     narrativeLog: normalizedNarrativeLog,

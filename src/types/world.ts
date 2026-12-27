@@ -30,6 +30,7 @@ export interface RngState {
 }
 
 export type PendingRollPurpose =
+  | 'kin_search'
   | 'infancy'
   | 'quest'
   | 'adult_action'
@@ -159,6 +160,16 @@ export interface WorldMap {
   regionName: string;
   locations: LocationNode[];
   roads: RoadEdge[];
+}
+
+/** A temporary effect from a world event. Only the origin can affect its neighbors. */
+export interface RegionalDevelopment {
+  kind: 'war' | 'famine' | 'epidemic' | 'harvest';
+  locationId: string;
+  startedYear: number;
+  spreadFromId?: string;
+  delayed?: boolean;
+  recovering?: boolean;
 }
 
 export interface WorldFact {
@@ -374,6 +385,7 @@ export interface PassingYearsState {
 export interface AftermathState {
   deceasedId: string;
   deceasedName: string;
+  isRetirement?: boolean;
   traceId: string;
   locationId: string;
   legacyHook?: LegacyQuestHook;
@@ -496,6 +508,7 @@ export interface WorldSave {
   pendingRoll: PendingRoll | null;
   activeCharacterId: string;
   map: WorldMap;
+  regionalDevelopments?: RegionalDevelopment[];
   characters: Record<string, Character>;
   activeQuests: ActiveQuest[];
   /** Currently focused side quest when multiple quests are active simultaneously. */

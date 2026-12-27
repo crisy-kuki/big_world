@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { LOCATION_STATUS_TAG_META, RELATIONSHIP_TYPE_LABELS } from '@/engine/constants';
+import { BASELINE, LOCATION_STATUS_TAG_META, RELATIONSHIP_TYPE_LABELS } from '@/engine/constants';
+import { npcSeasonStatus } from '@/engine/npcMemory';
 import { canInviteCompanion, getEligibleBondOptions, isRetiredLegend } from '@/engine/sceneEngine';
 import {
   clientToCanvasPoint,
@@ -153,6 +154,9 @@ const selected = computed(() => {
   const trace = localTraces.value.find((t) => t.id === target.id);
   return trace ? ({ kind: 'trace' as const, trace }) : null;
 });
+
+const selectedVisits = computed(() => selected.value?.kind === 'npc'
+  ? npcSeasonStatus(props.save, selected.value.npc.id) : undefined);
 
 const selectedRetiredVisitedThisYear = computed(() => {
   if (selected.value?.kind !== 'npc' || !isRetiredLegend(selected.value.npc)) return false;
@@ -565,9 +569,21 @@ watch(
         >
           自由搭话(AI)
         </button>
-        <button :disabled="disabled" @click="emit('talk-npc', selected.npc.id, 'rumor')">打听消息</button>
+        <button
+          :disabled="disabled || selectedVisits?.heard"
+          title="每人每季可打听一次。也可向其他人打听。"
+          @click="emit('talk-npc', selected.npc.id, 'rumor')"
+        >
+          {{ selectedVisits?.heard ? '本季已打听' : '打听消息' }}
+        </button>
         <button :disabled="disabled" @click="emit('talk-npc', selected.npc.id, 'quest')">询问委托</button>
-        <button :disabled="disabled" @click="emit('talk-npc', selected.npc.id, 'gift')">赠礼(30钱)</button>
+        <button
+          :disabled="disabled || selectedVisits?.gifted"
+          title="每人每季可送一次礼，行囊赠物也算在内。"
+          @click="emit('talk-npc', selected.npc.id, 'gift')"
+        >
+          {{ selectedVisits?.gifted ? '本季已送礼' : `赠礼(${BASELINE.giftCost}钱)` }}
+        </button>
         <button :disabled="disabled" @click="emit('talk-npc', selected.npc.id, 'trade')">购伤药(30钱)</button>
         <button :disabled="disabled" @click="emit('talk-npc', selected.npc.id, 'persuade')">劝说相助(对抗)</button>
         <button :disabled="disabled" @click="emit('talk-npc', selected.npc.id, 'intimidate')">威慑套话(对抗)</button>

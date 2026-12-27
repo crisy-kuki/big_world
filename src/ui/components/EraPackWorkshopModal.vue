@@ -12,6 +12,7 @@ import type { ChaosLevel } from '@/types/world';
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'apply-pack', pack: EraPack): void;
+  (e: 'worlds', pack: EraPack): void;
 }>();
 
 const store = useGameStore();
@@ -297,6 +298,7 @@ onUnmounted(() => {
       </div>
 
       <nav class="tab-bar">
+        <button type="button" @click="emit('worlds', clonePack(draftPack))">编辑演化规则</button>
         <button type="button" :class="{ active: activeTab === 'basic' }" @click="activeTab = 'basic'">基础信息</button>
         <button type="button" :class="{ active: activeTab === 'names' }" @click="activeTab = 'names'">人名与营生</button>
         <button type="button" :class="{ active: activeTab === 'presets' }" @click="activeTab = 'presets'">

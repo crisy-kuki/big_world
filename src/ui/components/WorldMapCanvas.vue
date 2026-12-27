@@ -19,9 +19,11 @@ import {
   type WeatherParticle,
 } from '@/ui/canvas/weatherParticles';
 import type { LocationNode, LocationStatusTag, WorldSave } from '@/types/world';
+import type { ActiveQuestSummary } from '@/types/scene';
 
 const props = defineProps<{
   save: WorldSave;
+  quests?: ActiveQuestSummary[];
   disabled?: boolean;
 }>();
 
@@ -49,16 +51,20 @@ const selectedTravelPlan = computed<MultiHopTravelPlan | null>(() =>
 );
 
 const pcLocId = computed(() => props.save.characters[props.save.activeCharacterId]?.locationId ?? '');
-const activeQuests = computed(() => props.save.activeQuests.filter((q) => q.status === 'active'));
+const activeQuests = computed(() => props.quests ?? []);
 const activeQuest = computed(
   () =>
-    (props.save.trackedQuestId
-      ? activeQuests.value.find((q) => q.id === props.save.trackedQuestId)
-      : undefined) ??
+    activeQuests.value.find((q) => q.isTracked) ??
     activeQuests.value[0] ??
     null,
 );
 const questTargetLocId = computed(() => activeQuest.value?.targetLocationId ?? '');
+const searchTarget = computed(() => {
+  const pc = props.save.characters[props.save.activeCharacterId];
+  const search = pc?.wish?.search;
+  if (props.save.pendingWishChoices?.length || !search || pc.wish?.completed) return;
+  return search.stage === 'archive' ? search.archiveId : search.refugeId;
+});
 const otherQuestTargetIds = computed(
   () =>
     new Set(
@@ -217,6 +223,14 @@ function draw() {
       ctx.restore();
     }
 
+    if (loc.id === searchTarget.value) {
+      ctx.save();
+      ctx.fillStyle = '#28644d';
+      ctx.font = 'bold 11px serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('◆寻亲', loc.x, loc.y - radius - 9);
+      ctx.restore();
+    }
     if (isHere) {
       ctx.strokeStyle = '#8e2c26';
       ctx.lineWidth = 2.5;
@@ -381,7 +395,7 @@ watch(
   },
 );
 watch(
-  () => [props.save.season, props.save.map, props.save.traces, pcLocId.value, questTargetLocId.value, hoveredLocId.value],
+  () => [props.save.season, props.save.map, props.save.traces, pcLocId.value, props.quests, searchTarget.value, hoveredLocId.value],
   scheduleDraw,
 );
 </script>

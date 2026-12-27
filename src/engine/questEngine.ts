@@ -8,7 +8,9 @@ import { BASELINE, DIFFICULTY_DC, DIFFICULTY_LABELS } from './constants';
 import { evaluateRollCircumstances, resolvePendingRoll, startSkillCheck } from './dice';
 import { allocateId, appendEventLog, appendNarrative } from './eventLog';
 import { applyLocationStatusTag } from './locationStatus';
+import { recordQuestTrust } from './npcMemory';
 import { pickOne } from './prng';
+import { getLocalRelief, interveneRegionally } from './regionalDevelopments';
 import {
   evaluateStoryteller,
   getStorytellerDcAdjustment,
@@ -30,7 +32,9 @@ function fillTemplate(tpl: string, vars: Record<string, string>): string {
 
 function buildPersonalHook(save: WorldSave, archetype: QuestArchetype, pc: Character, giver: Character): string {
   for (const pref of archetype.hookPreference) {
-    if (pref === 'wish' && pc.wish && !pc.wish.completed) {
+    if (pref === 'wish' && pc.wish && !pc.wish.completed && pc.wish.kind !== 'find_kin' &&
+        (pc.wish.kind === 'renown' || pc.wish.kind === 'wealth' ||
+          relatedQuests[pc.wish.kind]?.includes(archetype.id))) {
       return `此事隐约牵扯到你的心愿「${pc.wish.title}」。`;
     }
     if (pref === 'close_npc') {
@@ -110,8 +114,12 @@ export function generateQuestOffers(
     (save.year + save.completedQuestIds.length + save.activeQuests.length + locHash) %
     availableArchetypes.length;
 
+  const selected = Array.from({ length: count }, (_, i) => availableArchetypes[(offset + i) % availableArchetypes.length]);
+  const relief = !specificGiverId && maxOffers > 1 ? getLocalRelief(save, availableArchetypes) : undefined;
+  if (relief && !selected.includes(relief.archetype)) selected[count - 1] = relief.archetype;
   for (let i = 0; i < count; i++) {
-    const archetype = availableArchetypes[(offset + i) % availableArchetypes.length];
+    const archetype = selected[i];
+    const localAid = relief?.archetype === archetype ? relief : undefined;
     const specificCandidate = specificGiverId ? save.characters[specificGiverId] : undefined;
     const validSpecific =
       specificCandidate &&
@@ -124,11 +132,25 @@ export function generateQuestOffers(
     const giver = validSpecific ?? allFullNpcs[(offset + i) % allFullNpcs.length];
 
     const needsWild = archetype.stages.some((s) => s.locationHint === 'wilderness');
-    const targetPool = needsWild && wildernesses.length > 0 ? wildernesses : otherSettlements;
-    const targetLoc =
+    const needsSettlement = archetype.stages.some((s) => s.locationHint === 'other_settlement');
+    const targetPool = needsWild && !needsSettlement && wildernesses.length > 0 ? wildernesses : otherSettlements;
+    const targetLoc = localAid?.loc ?? (
       targetPool.length > 0
         ? targetPool[(offset + i) % targetPool.length]
-        : save.map.locations[0];
+        : save.map.locations[0]);
+    // Prefer a wild stop one road from the delivery town, so the final leg does not
+    // take a caravan back across the whole region.
+    let wildernessLocationId: string | undefined;
+    if (needsWild && needsSettlement && wildernesses.length > 0) {
+      const neighboringIds = new Set<string>();
+      for (const road of save.map.roads) {
+        if (road.fromId === targetLoc.id) neighboringIds.add(road.toId);
+        if (road.toId === targetLoc.id) neighboringIds.add(road.fromId);
+      }
+      const adjacent = wildernesses.filter((loc) => neighboringIds.has(loc.id));
+      const stops = adjacent.length ? adjacent : wildernesses;
+      wildernessLocationId = stops[(offset + i) % stops.length].id;
+    }
 
     const vars = {
       giver: giver.name,
@@ -140,12 +162,13 @@ export function generateQuestOffers(
 
     offers.push({
       archetypeId: archetype.id,
-      title: fillTemplate(archetype.titleTemplate, vars),
+      title: (localAid ? '【地方求援】' : '') + fillTemplate(archetype.titleTemplate, vars),
       summary: fillTemplate(archetype.summaryTemplate, vars),
       giverNpcId: giver.id,
       giverName: giver.name,
-      hookText: buildPersonalHook(save, archetype, pc, giver),
+      hookText: localAid?.hook ?? buildPersonalHook(save, archetype, pc, giver),
       targetLocationId: targetLoc.id,
+      wildernessLocationId,
       difficultyLabel: DIFFICULTY_LABELS[directive.preferredDifficulty],
       rewardMoney: scaledRewardMoney,
     });
@@ -203,6 +226,8 @@ export function generateQuestOffers(
       isLegacyLegendQuest: true,
     };
     const filtered = offers.filter((o) => o.archetypeId !== legendArch.id);
+    if (relief) filtered.sort((a, b) =>
+      Number(b.archetypeId === relief.archetype.id) - Number(a.archetypeId === relief.archetype.id));
     return [legOffer, ...filtered].slice(0, maxOffers);
   }
 
@@ -274,6 +299,7 @@ export function acceptQuest(save: WorldSave, offer: QuestOffer, pack: EraPack): 
     giverName: offer.giverName,
     hookText: offer.hookText,
     targetLocationId: offer.targetLocationId,
+    wildernessLocationId: offer.wildernessLocationId,
     currentStageId: archetype.stages[0].id,
     stageIndex: 0,
     status: 'active',
@@ -289,7 +315,8 @@ export function acceptQuest(save: WorldSave, offer: QuestOffer, pack: EraPack): 
   const updatedMap = {
     ...nextSave.map,
     locations: nextSave.map.locations.map((loc) =>
-      loc.id === offer.targetLocationId ? { ...loc, discovered: true } : loc,
+      loc.id === offer.targetLocationId || loc.id === offer.wildernessLocationId
+        ? { ...loc, discovered: true } : loc,
     ),
   };
 
@@ -337,7 +364,20 @@ export function getRequiredLocationForQuestStage(
   const archetype = pack.questArchetypes.find((a) => a.id === quest.archetypeId);
   const stage = archetype?.stages.find((s) => s.id === quest.currentStageId);
   if (!stage || stage.locationHint === 'current') return null;
+  if (stage.locationHint === 'wilderness' && quest.wildernessLocationId) return quest.wildernessLocationId;
   return quest.targetLocationId || null;
+}
+
+/** The scene, AI prompts and free actions must all follow the same commission. */
+export function getFocusedQuest(save: WorldSave, pack?: EraPack): ActiveQuest | undefined {
+  const active = save.activeQuests.filter((quest) => quest.status === 'active');
+  const tracked = active.find((quest) => quest.id === save.trackedQuestId);
+  if (tracked || !pack) return tracked ?? active[0];
+  const here = save.characters[save.activeCharacterId]?.locationId;
+  return active.find((quest) => {
+    const required = getRequiredLocationForQuestStage(quest, pack);
+    return !required || required === here;
+  }) ?? active[0];
 }
 
 export function startQuestOption(
@@ -405,34 +445,43 @@ export function startQuestOption(
   });
 }
 
-export function checkWishCompletion(save: WorldSave): WorldSave {
+const relatedQuests = {
+  avenge: ['q_vengeance', 'q_investigate', 'q_relic', 'q_rescue'],
+  relic: ['q_relic', 'q_investigate'],
+  peace: ['q_dispute', 'q_hunt', 'q_rescue', 'q_heal'],
+};
+
+/** The log identifies the actor. Legacy completions can look up their original quest by ID. */
+export function wishProgress(save: WorldSave, pc: Character, pack?: EraPack) {
+  const wish = pc.wish;
+  if (!wish || wish.kind === 'find_kin') return null;
+  if (wish.kind === 'wealth') return { value: pc.money, target: wish.targetAmount ?? 350, label: '家资' };
+  if (wish.kind === 'renown') return { value: pc.reputation, target: wish.targetAmount ?? 30, label: '名声' };
+  const eligible = relatedQuests[wish.kind];
+  if (!eligible) return null;
+  // An imported era may replace every built-in template. In that case count its own commissions.
+  const custom = pack && !pack.questArchetypes.some(q => eligible.includes(q.id));
+  const accepted = custom ? pack.questArchetypes.map(q => q.id) : eligible;
+  const byId = new Map(save.activeQuests.map(q => [q.id, q.archetypeId]));
+  const done = new Set<string>();
+  for (const e of save.eventLog) {
+    if (e.type !== 'quest_completed' || e.actorId !== pc.id) continue;
+    const id = String(e.payload?.questId ?? '');
+    const kind = e.payload?.archetypeId ?? byId.get(id);
+    if (id && typeof kind === 'string' && accepted.includes(kind)) done.add(id);
+  }
+  const fallback = wish.kind === 'peace' || (wish.kind === 'relic' && save.eraId === 'ancient') ? 2 : 3;
+  return { value: done.size, target: wish.targetAmount ?? fallback, label: custom ? '本时代委托' : '相关委托' };
+}
+
+export function checkWishCompletion(save: WorldSave, pack?: EraPack): WorldSave {
   const pc = save.characters[save.activeCharacterId];
   if (!pc || pc.status !== 'alive' || !pc.wish || pc.wish.completed) return save;
 
-  let done = false;
-  if (pc.wish.kind === 'wealth' && pc.money >= (pc.wish.targetAmount ?? 350)) done = true;
-  if (pc.wish.kind === 'renown' && pc.reputation >= (pc.wish.targetAmount ?? 30)) done = true;
-  if (
-    pc.wish.kind === 'find_kin' ||
-    pc.wish.kind === 'avenge' ||
-    pc.wish.kind === 'relic' ||
-    pc.wish.kind === 'peace'
-  ) {
-    let completedByPc = 0;
-    for (let i = save.eventLog.length - 1; i >= 0; i--) {
-      const e = save.eventLog[i];
-      if (e.year < pc.birthYear) break;
-      if (e.type === 'quest_completed' && e.actorId === pc.id) {
-        completedByPc++;
-        if (completedByPc >= 3) break;
-      }
-    }
-    if (completedByPc >= 3) {
-      done = true;
-    }
-  }
-
-  if (!done) return save;
+  const progress = wishProgress(save, pc, pack);
+  if (pc.wish.kind === 'find_kin'
+    ? pc.wish.search?.stage !== 'resolved'
+    : !progress || progress.value < progress.target) return save;
 
   const updatedPc: Character = {
     ...pc,
@@ -451,18 +500,29 @@ export function checkWishCompletion(save: WorldSave): WorldSave {
   let nextSave: WorldSave = {
     ...save,
     pendingRoll: updatedPendingRoll,
+    pendingWishChoices: undefined,
     characters: { ...save.characters, [pc.id]: updatedPc },
   };
   const legAlloc = allocateId(nextSave, 'leg');
   nextSave = legAlloc.save;
+  const search = pc.wish.search;
+  const ending = search?.ending;
+  const outcome = ending && {
+    home: '得以平安归乡',
+    hide: '从此隐姓居住，照料受伤的同袍',
+    report: '被巡队押走，告密者领了赏钱，也结下了仇怨',
+    memorial: '早已故去，遗书终于回到族中',
+  }[ending];
   const legend: LegendEntry = {
     id: legAlloc.id,
     year: nextSave.year,
     locationId: pc.locationId,
     subjectCharacterId: pc.id,
-    title: `${pc.name}得偿夙愿`,
-    originalText: `${nextSave.year}年，${pc.name}历经奔波，终究了却心愿「${pc.wish.title}」，乡邻传为美谈。`,
-    tags: ['wish', 'renown'],
+    title: ending ? `${pc.name}与一封旧家书` : `${pc.name}得偿夙愿`,
+    originalText: outcome && search
+      ? `${nextSave.year}年，${pc.name}追查失散族亲的下落。${search.name}${outcome}。`
+      : `${nextSave.year}年，${pc.name}历经奔波，终究了却心愿「${pc.wish.title}」，乡邻传为美谈。`,
+    tags: ending ? ['wish', `kin_${ending}`] : ['wish', 'renown'],
   };
   nextSave = {
     ...nextSave,
@@ -657,7 +717,7 @@ export function commitQuestRoll(
       actorId: pc.id,
       locationId: latestPc.locationId,
       summary: `完成委托【${quest.title}】${rewardNote}`,
-      payload: { questId: quest.id },
+      payload: { questId: quest.id, archetypeId: quest.archetypeId },
     });
     nextSave = appendNarrative(
       nextSave,
@@ -667,7 +727,7 @@ export function commitQuestRoll(
         : `【委托了结】「${quest.title}」已然收尾。你可以趁机度过一次「流年」，看看世事流转。`,
     );
     nextSave = finalizeLegacyLegendQuest(nextSave, quest, pc.id);
-    nextSave = checkWishCompletion(nextSave);
+    nextSave = checkWishCompletion(nextSave, pack);
   } else if (outcome.nextStageId === 'FAIL') {
     questEnded = 'failed';
     updatedQuests = nextSave.activeQuests.map((q) =>
@@ -718,6 +778,9 @@ export function commitQuestRoll(
   if (questEnded === 'completed' || questEnded === 'failed') {
     const isShady =
       Boolean(outcome.suppressBaseReputation) || (outcome.reputationDelta ?? 0) < 0;
+    const betrayed = questEnded === 'completed' && (outcome.reputationDelta ?? 0) < 0 &&
+      (outcome.suppressBaseRewards || outcome.suppressBaseReputation);
+    nextSave = recordQuestTrust(nextSave, quest, betrayed ? 'betrayed' : questEnded);
     nextSave = applyQuestOutcomeLocationStatus(nextSave, quest, questEnded, isShady);
   }
 
@@ -790,6 +853,7 @@ export function convertQuestsOnDeath(
   save: WorldSave,
   deceasedId: string,
   pack: EraPack,
+  isRetirement = false,
 ): { save: WorldSave; createdHooks: LegacyQuestHook[] } {
   const deceased = save.characters[deceasedId];
   const active = save.activeQuests.filter((q) => q.status === 'active');
@@ -803,6 +867,8 @@ export function convertQuestsOnDeath(
 
   for (const q of active) {
     const archetype = pack.questArchetypes.find((a) => a.id === q.archetypeId);
+    const stageName = archetype?.stages.find(s => s.id === q.currentStageId)?.title;
+    const title = q.title.replace(/^【(?:遗愿|交托)】/, '');
     const hookAlloc = allocateId(nextSave, 'lhook');
     nextSave = hookAlloc.save;
     const hook: LegacyQuestHook = {
@@ -811,12 +877,20 @@ export function convertQuestsOnDeath(
       archetypeId: q.archetypeId,
       deceasedId,
       deceasedName: deceased.name,
-      title: archetype?.legacyHookTitle ?? `替${deceased.name}续接：${q.title}`,
-      summary:
-        archetype?.legacyHookSummary ??
-        `${deceased.name}生前未能办完「${q.title}」，委托人${q.giverName}仍在等待下文。`,
+      isRetirement,
+      title,
+      summary: q.summary,
       targetLocationId: q.targetLocationId,
+      wildernessLocationId: q.wildernessLocationId,
       giverNpcId: q.giverNpcId,
+      giverName: q.giverName,
+      currentStageId: q.currentStageId,
+      stageIndex: q.stageIndex,
+      rewardMoney: q.rewardMoney,
+      rewardReputation: q.rewardReputation,
+      rewardSkill: q.rewardSkill,
+      legendId: q.legendId,
+      isLegacyLegendQuest: q.isLegacyLegendQuest,
       accepted: false,
       dismissed: false,
     };
@@ -830,8 +904,8 @@ export function convertQuestsOnDeath(
       season: nextSave.season,
       locationId: deceased.locationId,
       involvedNpcIds: [deceasedId, q.giverNpcId],
-      tags: ['unfinished_quest', 'death'],
-      summary: `${deceased.name}死于委托「${q.title}」途中，此事悬而未决。`,
+      tags: ['unfinished_quest', isRetirement ? 'retirement' : 'death'],
+      summary: `${deceased.name}${isRetirement ? '归隐时交托' : '身故时留下'}了${q.giverName}的委托「${title}」${stageName ? `，尚待办妥「${stageName}」` : ''}。`,
       weight: 3,
     });
   }
@@ -839,7 +913,7 @@ export function convertQuestsOnDeath(
   nextSave = {
     ...nextSave,
     activeQuests: nextSave.activeQuests.map((q) =>
-      q.status === 'active' ? { ...q, status: 'abandoned_by_death' as const } : q,
+      q.status === 'active' ? { ...q, status: isRetirement ? 'handed_over' : 'abandoned_by_death' } : q,
     ),
     legacyHooks: [...nextSave.legacyHooks, ...createdHooks],
     facts: [...nextSave.facts, ...newFacts],
@@ -848,7 +922,7 @@ export function convertQuestsOnDeath(
   nextSave = appendEventLog(nextSave, {
     type: 'quests_converted_to_legacy',
     actorId: deceasedId,
-    summary: `${deceased.name}生前未竟的 ${createdHooks.length} 桩委托已转为世界事实与遗愿钩子`,
+    summary: `${deceased.name}${isRetirement ? '归隐交托' : '身后留下'} ${createdHooks.length} 桩未竟委托，待后人接手。`,
   });
 
   return { save: nextSave, createdHooks };
@@ -862,27 +936,44 @@ export function acceptLegacyHookAsQuest(
   const hook = save.legacyHooks.find((h) => h.id === hookId && !h.accepted && !h.dismissed);
   if (!hook) return save;
 
-  const archetype = pack.questArchetypes.find((a) => a.id === hook.archetypeId) ?? pack.questArchetypes[0];
+  const archetype = pack.questArchetypes.find((a) => a.id === hook.archetypeId);
+  if (!archetype) throw new Error('当前时代包缺少这桩委托，请载入原时代包。');
+  const original = save.activeQuests.find(q => q.id === hook.originalQuestId);
+  const stageId = hook.currentStageId ?? original?.currentStageId ?? archetype.stages[0].id;
+  const stageIndex = archetype.stages.findIndex(s => s.id === stageId);
+  if (stageIndex < 0) throw new Error('当前时代包缺少这桩委托的原阶段，请载入原时代包。');
+  const retired = hook.isRetirement ?? Boolean(save.characters[hook.deceasedId]?.retired);
+  const title = (original?.title ?? hook.title).replace(/^【(?:遗愿|交托)】/, '');
   const isSelfGiver = hook.giverNpcId === save.activeCharacterId;
   const giver = isSelfGiver ? undefined : save.characters[hook.giverNpcId];
   const offer: QuestOffer = {
     archetypeId: archetype.id,
-    title: `【遗愿】${hook.title}`,
-    summary: hook.summary,
+    title: `【${retired ? '交托' : '遗愿'}】${title}`,
+    summary: original?.summary ?? hook.summary,
     giverNpcId: isSelfGiver ? hook.deceasedId : hook.giverNpcId,
-    giverName: isSelfGiver ? `${hook.deceasedName}遗托` : (giver?.name ?? '故人委托'),
-    hookText: `这是${hook.deceasedName}生前未能办完的托付。`,
+    giverName: isSelfGiver ? `${hook.deceasedName}${retired ? '亲托' : '遗托'}` : (hook.giverName ?? original?.giverName ?? giver?.name ?? '故人委托'),
+    hookText: `你接过${hook.deceasedName}${retired ? '归隐时交托的旧事' : '未了的遗愿'}，从「${archetype.stages[stageIndex].title}」继续办理。`,
     targetLocationId: hook.targetLocationId,
+    wildernessLocationId: hook.wildernessLocationId ?? original?.wildernessLocationId,
     difficultyLabel: '普通',
-    rewardMoney: archetype.rewardMoney,
+    rewardMoney: hook.rewardMoney ?? original?.rewardMoney ?? archetype.rewardMoney,
+    legendId: hook.legendId ?? original?.legendId,
+    isLegacyLegendQuest: hook.isLegacyLegendQuest ?? original?.isLegacyLegendQuest,
   };
 
-  let nextSave: WorldSave = {
-    ...save,
-    legacyHooks: save.legacyHooks.map((h) => (h.id === hookId ? { ...h, accepted: true } : h)),
+  const nextSave = acceptQuest(save, offer, pack);
+  const acceptedQuestId = nextSave.trackedQuestId;
+  return {
+    ...nextSave,
+    activeQuests: nextSave.activeQuests.map(q => q.id !== acceptedQuestId ? q : {
+      ...q,
+      currentStageId: stageId,
+      stageIndex,
+      rewardReputation: hook.rewardReputation ?? original?.rewardReputation ?? q.rewardReputation,
+      rewardSkill: hook.rewardSkill ?? original?.rewardSkill ?? q.rewardSkill,
+    }),
+    legacyHooks: nextSave.legacyHooks.map(h => h.id === hookId ? { ...h, accepted: true, acceptedQuestId } : h),
   };
-  nextSave = acceptQuest(nextSave, offer, pack);
-  return nextSave;
 }
 
 export function pickRandomAdultDomain(save: WorldSave): { domain: 'weather' | 'war' | 'wildlife' | 'health'; save: WorldSave } {
@@ -923,7 +1014,7 @@ export function applyQuestOutcomeLocationStatus(
   const targetLocId = quest.targetLocationId || pc?.locationId;
   if (!targetLocId) return save;
 
-  let nextSave = save;
+  let nextSave = interveneRegionally(save, quest, questEnded === 'completed' && !isShady);
   const archetypeId = quest.archetypeId;
   if (archetypeId === 'q_hunt' || archetypeId === 'q_rescue' || archetypeId === 'q_escort') {
     nextSave = applyLocationStatusTag(
@@ -956,14 +1047,15 @@ export function applyQuestOutcomeLocationStatus(
           : `【${quest.title}】未能伸张，恶势趁机坐大`,
       );
     }
-  } else if (archetypeId === 'q_delivery' && questEnded === 'completed') {
+  } else if (archetypeId === 'q_delivery' && questEnded === 'completed' && !isShady) {
     nextSave = applyLocationStatusTag(
       nextSave,
       targetLocId,
       'trade_boom',
       `【${quest.title}】如期交割，商路信誉大振`,
     );
-  } else if (archetypeId === 'q_heal') {
+  } else if (archetypeId === 'q_heal' && (questEnded === 'completed' ||
+    !save.regionalDevelopments?.some(d => d.locationId === targetLocId && d.kind === 'epidemic'))) {
     nextSave = applyLocationStatusTag(
       nextSave,
       targetLocId,

@@ -25,6 +25,7 @@ import {
 import { allocateId, appendEventLog, appendNarrative } from './eventLog';
 import { getLocationModifiers } from './locationStatus';
 import { defaultNarrator, type NarratorPort } from './narrator';
+import { checkGiftAvailable, npcSeasonStatus, recallSharedHistory, recordQuestTrust, upsertAffinity } from './npcMemory';
 import { rollOraclePrompt } from './oracleEngine';
 import { nextFloat, nextInt } from './prng';
 import {
@@ -32,6 +33,7 @@ import {
   checkWishCompletion,
   finalizeLegacyLegendQuest,
   generateQuestOffers,
+  getFocusedQuest,
   getLegalQuestExits,
   getRequiredLocationForQuestStage,
   pickRandomAdultDomain,
@@ -307,13 +309,13 @@ export function planMultiHopTravel(
  * Dynamically generates 2-3 context-aware free-action prompt chips from local NPCs,
  * active quest, or player inventory (zero AI calls).
  */
-export function buildFreeActionSuggestions(save: WorldSave): string[] {
+export function buildFreeActionSuggestions(save: WorldSave, pack?: EraPack): string[] {
   const pc = save.characters[save.activeCharacterId];
   if (!pc) return [];
   const loc = save.map.locations.find((l) => l.id === pc.locationId);
   const suggestions: string[] = [];
 
-  const activeQuest = save.activeQuests.find((q) => q.status === 'active');
+  const activeQuest = getFocusedQuest(save, pack);
   if (activeQuest) {
     suggestions.push(`暗中查探「${activeQuest.title}」的幕后线索`);
   }
@@ -700,25 +702,9 @@ export function talkToNpc(
   const pc = nextSave.characters[nextSave.activeCharacterId];
   const npc = nextSave.characters[npcId];
 
-  const upsertAffinity = (ch: Character, targetId: string, delta: number): Character => {
-    const existing = ch.relationships.find((r) => r.targetId === targetId);
-    if (existing) {
-      return {
-        ...ch,
-        relationships: ch.relationships.map((r) =>
-          r.targetId === targetId
-            ? { ...r, affinity: Math.max(-100, Math.min(100, r.affinity + delta)) }
-            : r,
-        ),
-      };
-    }
-    return {
-      ...ch,
-      relationships: [...ch.relationships, { targetId, type: 'acquaintance', affinity: delta }],
-    };
-  };
-
   if (intent === 'ask') {
+    const memory = recallSharedHistory(nextSave, npc);
+    if (memory) return memory;
     const existingRel = pc.relationships.find((r) => r.targetId === npc.id);
     const currentAffinity = existingRel?.affinity ?? 0;
     const isHostile =
@@ -745,6 +731,9 @@ export function talkToNpc(
   }
 
   if (intent === 'rumor') {
+    if (npcSeasonStatus(nextSave, npc.id).heard) {
+      return appendNarrative(nextSave, 'dialogue', `${npc.name}摇头道：“近来的事都说过了。你问问旁人，或是下季再来。”`);
+    }
     const hiddenLoc = nextSave.map.locations.find((l) => !l.discovered);
     if (hiddenLoc) {
       nextSave = {
@@ -814,10 +803,13 @@ export function talkToNpc(
         );
       }
     }
-    return appendEventLog(nextSave, { type: 'rumor_npc', actorId: pc.id, summary: `向${npc.name}打听消息` });
+    return appendEventLog(nextSave, {
+      type: 'rumor_npc', actorId: pc.id, summary: `向${npc.name}打听消息`, payload: { npcId },
+    });
   }
 
   if (intent === 'gift') {
+    checkGiftAvailable(nextSave, npc.id);
     if (pc.money < BASELINE.giftCost) {
       throw new Error(`赠礼置办需 ${BASELINE.giftCost} 钱，银两不足。`);
     }
@@ -834,7 +826,9 @@ export function talkToNpc(
       'dialogue',
       `你备了份 ${BASELINE.giftCost} 钱的薄礼相赠，${npc.name}喜笑颜开，与你情分大增。`,
     );
-    return appendEventLog(nextSave, { type: 'gift_npc', actorId: pc.id, summary: `赠礼予${npc.name}` });
+    return appendEventLog(nextSave, {
+      type: 'gift_npc', actorId: pc.id, summary: `赠礼予${npc.name}`, payload: { npcId },
+    });
   }
 
   if (intent === 'trade') {
@@ -1154,6 +1148,7 @@ export function giftItem(save: WorldSave, itemId: string, npcId: string): WorldS
   if (!npc || npc.status !== 'alive') throw new Error('对方已不在此世。');
   if (npc.id === pc.id) throw new Error('不能把东西赠给自己。');
   if (npc.locationId !== pc.locationId) throw new Error('对方并不在此地。');
+  checkGiftAvailable(save, npcId);
 
   const item = pc.inventory.find((i) => i.id === itemId);
   if (!item) throw new Error('行囊中未找到该物品。');
@@ -1164,30 +1159,16 @@ export function giftItem(save: WorldSave, itemId: string, npcId: string): WorldS
   const bonus = item.category === 'heirloom' || item.category === 'valuables' ? 5 : 0;
   const affGain = Math.max(8, Math.min(30, Math.round(item.value / 2) + bonus));
 
-  const upsertRel = (ch: Character, targetId: string, delta: number): Character => {
-    const exists = ch.relationships.some((r) => r.targetId === targetId);
-    return exists
-      ? {
-          ...ch,
-          relationships: ch.relationships.map((r) =>
-            r.targetId === targetId
-              ? { ...r, affinity: Math.max(-100, Math.min(100, r.affinity + delta)) }
-              : r,
-          ),
-        }
-      : { ...ch, relationships: [...ch.relationships, { targetId, type: 'acquaintance', affinity: delta }] };
-  };
-
   let nextSave: WorldSave = {
     ...save,
     characters: {
       ...save.characters,
       [pc.id]: {
-        ...upsertRel(pc, npc.id, affGain),
+        ...upsertAffinity(pc, npc.id, affGain),
         inventory: pc.inventory.filter((i) => i.id !== itemId),
       },
       [npc.id]: {
-        ...upsertRel(npc, pc.id, affGain),
+        ...upsertAffinity(npc, pc.id, affGain),
         inventory: [...npc.inventory, item],
       },
     },
@@ -1225,6 +1206,8 @@ const INTIMATE_OR_FAMILY_REL_TYPES = new Set([
 ]);
 
 function isBloodKin(a: Character, b: Character): boolean {
+  if ((a.wish?.search && a.wish.targetNpcId === b.id) ||
+      (b.wish?.search && b.wish.targetNpcId === a.id)) return true;
   if (
     a.family.parentIds.includes(b.id) ||
     a.family.childIds.includes(b.id) ||
@@ -2122,6 +2105,7 @@ export function commitAdultActionRoll(
               actorId: pc.id,
               locationId: latestPc.locationId,
               summary: `借奇谋完成委托【${quest.title}】，得酬银 ${quest.rewardMoney} 钱`,
+              payload: { questId: quest.id, archetypeId: quest.archetypeId },
             });
             nextSave = appendNarrative(
               nextSave,
@@ -2129,8 +2113,9 @@ export function commitAdultActionRoll(
               `【委托完成】你借奇谋了结「${quest.title}」，获得 ${quest.rewardMoney} 钱与 ${quest.rewardReputation} 点名声。`,
             );
             nextSave = finalizeLegacyLegendQuest(nextSave, quest, pc.id);
+            nextSave = recordQuestTrust(nextSave, quest, 'completed');
             nextSave = applyQuestOutcomeLocationStatus(nextSave, quest, 'completed', false);
-            nextSave = checkWishCompletion(nextSave);
+            nextSave = checkWishCompletion(nextSave, pack);
           } else if (mappedNext === 'FAIL') {
             nextSave = {
               ...nextSave,
@@ -2143,6 +2128,7 @@ export function commitAdultActionRoll(
               actorId: pc.id,
               summary: `自由行动失手，委托【${quest.title}】以失败告终`,
             });
+            nextSave = recordQuestTrust(nextSave, quest, 'failed');
             nextSave = applyQuestOutcomeLocationStatus(nextSave, quest, 'failed', false);
           } else if (mappedNext !== quest.currentStageId) {
             const arch = pack.questArchetypes.find((a) => a.id === quest.archetypeId);
@@ -3292,14 +3278,7 @@ export function buildCurrentScene(
   const localTraces = save.traces.filter((t) => t.locationId === loc.id);
   const allActiveQuests = save.activeQuests.filter((q) => q.status === 'active');
   const locNameById = new Map(save.map.locations.map((l) => [l.id, l.name]));
-  const questIsHere = (q: (typeof allActiveQuests)[number]): boolean => {
-    const req = getRequiredLocationForQuestStage(q, pack);
-    return !req || req === loc.id;
-  };
-  const activeQuest =
-    (save.trackedQuestId ? allActiveQuests.find((q) => q.id === save.trackedQuestId) : undefined) ??
-    allActiveQuests.find((q) => questIsHere(q)) ??
-    allActiveQuests[0];
+  const activeQuest = getFocusedQuest(save, pack);
 
   let availableQuestOffers: SceneView['availableQuestOffers'] = [];
   if (save.phase === 'adult') {
@@ -3392,7 +3371,7 @@ export function buildCurrentScene(
     }
   } else if (save.phase === 'aftermath' && save.aftermathState) {
     const af = save.aftermathState;
-    const afTrace = af.traceId ? save.traces.find((t) => t.id === af.traceId) : undefined;
+    const afTrace = !af.isRetirement && af.traceId ? save.traces.find((t) => t.id === af.traceId) : undefined;
     if (afTrace && afTrace.kind === 'corpse') {
       actions.push({
         id: 'af_bury',
@@ -3409,7 +3388,7 @@ export function buildCurrentScene(
         payload: { verb: 'loot' },
       });
     }
-    if (!af.reported) {
+    if (!af.isRetirement && !af.reported) {
       actions.push({
         id: 'af_report',
         label: '报知官府或乡邻',
@@ -3417,15 +3396,34 @@ export function buildCurrentScene(
         payload: { verb: 'report' },
       });
     }
-    if (af.legacyHook) {
+    const pending = save.legacyHooks.filter(h => h.deceasedId === af.deceasedId && !h.accepted && !h.dismissed);
+    for (const hook of pending) {
+      const original = save.activeQuests.find(q => q.id === hook.originalQuestId);
+      const archetype = pack.questArchetypes.find(a => a.id === hook.archetypeId);
+      const stageId = hook.currentStageId ?? original?.currentStageId ?? archetype?.stages[0]?.id;
+      const stage = archetype?.stages.find(s => s.id === stageId);
+      const locationId = stage?.locationHint === 'wilderness'
+        ? hook.wildernessLocationId ?? original?.wildernessLocationId ?? hook.targetLocationId
+        : hook.targetLocationId;
+      const place = stage?.locationHint === 'current' ? '此地' : save.map.locations.find(l => l.id === locationId)?.name;
+      const reward = hook.rewardMoney ?? original?.rewardMoney ?? archetype?.rewardMoney;
+      const detail = [stage?.title, place, reward === undefined ? '' : `${reward}钱`].filter(Boolean).join(' · ');
       actions.push({
-        id: 'af_legacy',
-        label: `接下遗愿：${af.legacyHook.title}`,
+        id: `af_legacy_${hook.id}`,
+        label: `接下${af.isRetirement ? '交托' : '遗愿'}「${hook.title}」${detail ? `（${detail}）` : ''}`,
         kind: 'aftermath',
-        payload: { verb: 'accept_legacy' },
+        payload: { verb: 'accept_legacy', hookId: hook.id },
+        disabled: !stage,
+        disabledReason: !stage ? '当前时代包缺少这桩委托的原阶段' : undefined,
       });
     }
-    actions.push({ id: 'af_leave', label: '置之不理，转身离去', kind: 'aftermath', payload: { verb: 'leave' } });
+    const leave = af.isRetirement ? '向前辈辞行' : af.resolved ? '结束后事处理，启程' : '直接离开';
+    actions.push({
+      id: 'af_leave',
+      label: pending.length ? `不接剩余 ${pending.length} 桩委托，${af.isRetirement ? '辞行' : '离开'}` : leave,
+      kind: 'aftermath',
+      payload: { verb: 'leave' },
+    });
   } else if (save.phase === 'adult') {
     const stAdj = getStorytellerDcAdjustment(save);
 
@@ -3582,9 +3580,8 @@ export function buildCurrentScene(
       const archetype = pack.questArchetypes.find((a) => a.id === activeQuest.archetypeId);
       const stage = archetype?.stages.find((s) => s.id === activeQuest.currentStageId);
       if (stage) {
-        const targetName =
-          save.map.locations.find((l) => l.id === activeQuest.targetLocationId)?.name ?? '目的地';
         const requiredLocId = getRequiredLocationForQuestStage(activeQuest, pack);
+        const targetName = locNameById.get(requiredLocId ?? activeQuest.targetLocationId) ?? '目的地';
         const needsTravel = Boolean(requiredLocId && pc && pc.locationId !== requiredLocId);
         activeQuestHeading = `委托 · ${activeQuest.title}（${stage.title}）`;
         activeQuestDescription = needsTravel
@@ -3794,16 +3791,19 @@ export function buildCurrentScene(
       };
     });
 
-  const activeQuestsSummary = allActiveQuests.map((q) => ({
-    id: q.id,
-    title: q.title,
-    giverName: q.giverName,
-    targetLocationId: q.targetLocationId,
-    targetLocationName: locNameById.get(q.targetLocationId) ?? '远方',
-    isHere: questIsHere(q),
-    isTracked: activeQuest?.id === q.id,
-    rewardMoney: q.rewardMoney,
-  }));
+  const activeQuestsSummary = allActiveQuests.map((q) => {
+    const targetLocationId = getRequiredLocationForQuestStage(q, pack) ?? loc.id;
+    return {
+      id: q.id,
+      title: q.title,
+      giverName: q.giverName,
+      targetLocationId,
+      targetLocationName: locNameById.get(targetLocationId) ?? '远方',
+      isHere: targetLocationId === loc.id,
+      isTracked: activeQuest?.id === q.id,
+      rewardMoney: q.rewardMoney,
+    };
+  });
 
   return {
     phase: save.phase,

@@ -48,7 +48,7 @@
       {
         "id": "s2",
         "title": "林道截杀",
-        "description": "行至半途荒林，两名蒙面汉子横刀拦在路心，冷声让你留下木匣买命。",
+        "description": "行至{target}，两名蒙面汉子横刀拦路。一个喊着留下木匣，另一个手上全是拉纤磨出的厚茧，腰间还挂着半枚脚牌。",
         "locationHint": "wilderness",
         "options": [
           {
@@ -75,6 +75,53 @@
               "success": { "text": "借着树影与风声，你有惊无险地绕过伏击圈。", "nextStageId": "s3", "days": 1 },
               "failure": { "text": "枯枝脆响惊动了暗哨，你仓皇奔逃刮伤腿脚。", "nextStageId": "s3", "hpDelta": -3, "days": 2 },
               "crit_failure": { "text": "逃窜时跌进碎石沟，不仅浑身挂彩，还丢了随身盘缠才保住木匣。", "nextStageId": "s3", "hpDelta": -5, "moneyDelta": -30, "days": 2 }
+            }
+          },
+          {
+            "id": "s2_parley",
+            "label": "收刀问那半枚脚牌，听听拦路人的冤情",
+            "attribute": "charm",
+            "skill": "persuasion",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "两人放下刀，把欠条和另半枚脚牌都交给你。匣里竟是掌柜欠了船工三年的工账。", "nextStageId": "ledger", "days": 1, "grantSkillExp": "persuasion", "addFact": "拦路船工拿出欠条，请送匣人替他们讨回脚钱。" },
+              "success": { "text": "那人摘下蒙面巾，低声说匣里是全船的工账。账若进了掌柜的火盆，三年脚钱就没了。你约他们到茶铺外等候。", "nextStageId": "ledger", "days": 1 },
+              "failure": { "text": "两人疑你在拖延，抢走盘缠便逃。你护住了木匣，仍只能照原约交货。", "nextStageId": "s3", "moneyDelta": -20, "days": 1 },
+              "crit_failure": { "text": "你刚伸手去指脚牌，便挨了一记刀背。等你缓过气来，两人早已逃进林子。", "nextStageId": "s3", "hpDelta": -4, "days": 2 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "ledger",
+        "title": "一匣旧账",
+        "description": "茶铺后堂生着炭火。掌柜催你交匣，门外的船工却不敢进来。手里的火漆仍完好，你要把木匣交给谁？",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "ledger_public",
+            "label": "舍下脚钱，请行首当众验封对账",
+            "attribute": "mind",
+            "skill": "lore",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "行首一看印记便认出旧账。掌柜当场清偿，船工轮流在你的斗笠上签名作谢。", "nextStageId": "COMPLETE", "suppressBaseRewards": true, "reputationDelta": 23, "days": 2, "grantSkillExp": "lore", "addFact": "送匣人舍下脚钱，替一船人追回三年积欠，行会立下双份工账的规矩。" },
+              "success": { "text": "一笔笔账念到黄昏，掌柜终于掏出银袋。你没拿到酬金，船工们却一路送你出了街口。", "nextStageId": "COMPLETE", "suppressBaseRewards": true, "reputationDelta": 17, "days": 2, "addFact": "送匣人放弃自己的脚钱，换来船工三年欠薪悉数清偿。" },
+              "failure": { "text": "行首只认有印的几页。你多留了三日替人抄录，船工总算讨回半数欠款。", "nextStageId": "COMPLETE", "suppressBaseRewards": true, "reputationDelta": 7, "days": 3, "addFact": "船工追回半数脚钱，余账留待再议。" },
+              "crit_failure": { "text": "行首与掌柜原是一家，话没说完，木匣已被抢去投入火中。船工空等了一夜。", "nextStageId": "FAIL", "reputationDelta": -8, "days": 1, "addFact": "行首包庇掌柜，船工的账册被付之一炬。" }
+            }
+          },
+          {
+            "id": "ledger_terms",
+            "label": "按约交匣，先让掌柜立下分期还款的字据",
+            "attribute": "charm",
+            "skill": "trade",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "头笔欠款连同你的酬金一起点清，掌柜还押了两条驳船作保。", "nextStageId": "COMPLETE", "moneyDelta": 25, "reputationDelta": 5, "days": 1, "addFact": "船商以船作保，答应分三期偿还脚钱。" },
+              "success": { "text": "掌柜在借据上按了指印。你拿了脚钱，船工们拿着一张明春兑付的票子散去。", "nextStageId": "COMPLETE", "days": 1, "addFact": "船工商定来春兑付欠薪，字据由船头保管。" },
+              "failure": { "text": "掌柜只肯从你的酬银里拨出四十钱给船工应急。木匣交了，余款仍没着落。", "nextStageId": "COMPLETE", "moneyDelta": -40, "suppressBaseReputation": true, "days": 1, "addFact": "船工分得四十钱，余下的脚钱依旧悬着。" },
+              "crit_failure": { "text": "掌柜撕了字据，唤来打手夺匣。你从后窗脱身，连一文路费也没留下。", "nextStageId": "FAIL", "hpDelta": -4, "days": 1, "addFact": "商号撕毁还款字据，茶铺闭门歇业。" }
             }
           }
         ]
@@ -192,6 +239,53 @@
               "failure": { "text": "对方看穿你孤身一人，拉扯间你挨了几棍才把人抢走。", "nextStageId": "s3", "hpDelta": -4, "days": 1 },
               "crit_failure": { "text": "虚张声势彻底露馅，恶汉抄起木棍迎面扑来！", "nextStageId": "s3", "hpDelta": -3, "triggerCombat": { "enemyName": "凶悍债主爪牙", "enemyHp": 12, "enemyAttack": 3, "enemyDefense": 12 }, "days": 1 }
             }
+          },
+          {
+            "id": "s2_listen",
+            "label": "潜到窗下，先问失踪者自己想去哪里",
+            "attribute": "mind",
+            "skill": "perception",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "你听懂了窗棂上敲出的暗号，趁换岗接他出来。他掏出藏在鞋底的借据，求你先别送他回家。", "nextStageId": "sanctuary", "days": 1, "grantSkillExp": "perception", "addFact": "失踪者带出一张假借据，借据上有自家亲眷的手印。" },
+              "success": { "text": "你带他从后窗爬出。他却死死攥住你的手，说把自己卖给债主的正是家里人。", "nextStageId": "sanctuary", "days": 1 },
+              "failure": { "text": "恶犬吠叫，来不及细问。你掩护他逃出来时，他已经烧得说不出话了。", "nextStageId": "s3", "hpDelta": -2, "days": 1 },
+              "crit_failure": { "text": "窗棂断裂惊醒守夜人，你替他挡了两棍，背着昏迷的他连夜逃走。", "nextStageId": "s3", "hpDelta": -5, "days": 1 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "sanctuary",
+        "title": "不便归家的人",
+        "description": "在{target}的义庄住了一晚，他退了烧，只愿给母亲报个平安。天刚亮，家里来接人的叔父已经守在街口。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "sanctuary_letter",
+            "label": "只递平安信，替他隐去落脚处，放弃赏银",
+            "attribute": "agility",
+            "skill": "stealth",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "母亲认得儿子的字迹，悄悄塞给你一件棉衣托你转交。等叔父发觉，人已上了南下的船。", "nextStageId": "COMPLETE", "suppressBaseRewards": true, "reputationDelta": 18, "days": 2, "grantSkillExp": "stealth", "addFact": "失踪者平安南下，母亲收到家书，去处只有送信人知道。" },
+              "success": { "text": "母亲看完信，含泪把寻人告示揭了。你没有回去领赏，他也终于能自己挑一条路走。", "nextStageId": "COMPLETE", "suppressBaseRewards": true, "reputationDelta": 12, "days": 2, "addFact": "一封平安信了结寻人委托，失踪者在外乡另谋生计。" },
+              "failure": { "text": "叔父派人跟梢。你另雇一辆空车把人引开，才让他安稳脱身。", "nextStageId": "COMPLETE", "suppressBaseRewards": true, "moneyDelta": -25, "reputationDelta": 5, "days": 3, "addFact": "送信人自费引开追兵，保住失踪者的行踪。" },
+              "crit_failure": { "text": "叔父截住信使，顺藤摸瓜找到义庄。待你赶回，只剩一双落在门口的旧鞋。", "nextStageId": "FAIL", "reputationDelta": -8, "days": 1, "addFact": "失踪者在义庄再度失去音讯。" }
+            }
+          },
+          {
+            "id": "sanctuary_testify",
+            "label": "陪他上公堂，查清谁在借据上动了手脚",
+            "attribute": "charm",
+            "skill": "persuasion",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "债主和叔父的口供互相拆穿，旧债一笔勾销。母亲当堂接回儿子，另送你一份谢礼。", "nextStageId": "COMPLETE", "moneyDelta": 30, "reputationDelta": 10, "days": 4, "addFact": "叔父勾结债主伪造借据获罪，失踪者得以平反。" },
+              "success": { "text": "经手的书吏认出伪印。叔父被扣下候审，他自己牵着母亲出了衙门。", "nextStageId": "COMPLETE", "reputationDelta": 6, "days": 4, "addFact": "伪造借据的案子立了案，母子得以团聚。" },
+              "failure": { "text": "官差推诿不肯收状。你只得请来里正作保，暂时把人安顿在城外。", "nextStageId": "COMPLETE", "moneyDelta": -45, "days": 5, "addFact": "里正保下失踪者，借据真伪仍未判明。" },
+              "crit_failure": { "text": "叔父早买通了门吏。状纸没递进去，你挨了板子，失踪者也被强行带走。", "nextStageId": "FAIL", "hpDelta": -4, "days": 3, "addFact": "债主买通门吏，失踪者上告无门。" }
+            }
           }
         ]
       },
@@ -269,10 +363,44 @@
             "skill": "craft",
             "difficulty": "easy",
             "outcomes": {
-              "crit_success": { "text": "你在暗渠口发现有人新砌石板截流，人赃并获。", "nextStageId": "s2", "days": 1, "grantSkillExp": "craft" },
-              "success": { "text": "看清了淤泥堵渠的症结，心中有数。", "nextStageId": "s2", "days": 1 },
+              "crit_success": { "text": "你掀开乱草，发现一块新砌的石板堵死暗渠。两姓的庄稼汉都在，谁也抵赖不得。", "nextStageId": "sluice", "days": 1, "grantSkillExp": "craft" },
+              "success": { "text": "泥下露出一道新闸，两姓的年轻人都赶来围看。你让他们各找一把铁锹。", "nextStageId": "sluice", "days": 1 },
               "failure": { "text": "踩滑跌进烂泥渠，弄得一身狼狈才爬上来。", "nextStageId": "s2", "hpDelta": -2, "days": 1 },
               "crit_failure": { "text": "刚到水闸就被暗中护渠的青壮当成贼人痛打一顿。", "nextStageId": "s2", "hpDelta": -5, "days": 2 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "sluice",
+        "title": "闸口的一碗水",
+        "description": "暗闸后面蓄了半渠水。下游的秧苗已经卷叶，上游几户佃农却说他们也交了水钱。两家都在等你先动手。",
+        "locationHint": "other_settlement",
+        "options": [
+          {
+            "id": "sluice_repair",
+            "label": "带两姓青年合力清闸，按水痕定轮灌时辰",
+            "attribute": "physique",
+            "skill": "craft",
+            "difficulty": "normal",
+            "outcomes": {
+              "crit_success": { "text": "水一通，两头田里都响起欢呼。两家青年自己量出水线，托你写进新约。", "nextStageId": "s3", "days": 1, "reputationDelta": 7, "grantSkillExp": "craft", "addFact": "两姓青年合力拆去暗闸，沿渠刻下共用水线。" },
+              "success": { "text": "你磨破了手掌，终于撬开闸板。两家人放下铁锹，坐在田埂上商量新约。", "nextStageId": "s3", "hpDelta": -1, "days": 2, "addFact": "暗闸拆除，两姓愿意按水线重立轮灌契约。" },
+              "failure": { "text": "急水冲断田埂，两家互相埋怨。你垫了抢修的钱，仍得进祠堂劝架。", "nextStageId": "s2", "moneyDelta": -20, "days": 2 },
+              "crit_failure": { "text": "闸板压伤你的手，两边却借机抄起棍棒，嚷着要到祠堂讨说法。", "nextStageId": "s2", "hpDelta": -4, "reputationDelta": -3, "days": 1 }
+            }
+          },
+          {
+            "id": "sluice_buy",
+            "label": "拿本次酬银买下闸权，交两姓佃户轮管",
+            "attribute": "charm",
+            "skill": "trade",
+            "difficulty": "hard",
+            "outcomes": {
+              "crit_success": { "text": "县里也愿出一半钱。佃户们在闸上挂了两把锁，各执一钥，还把剩下的款子还你。", "nextStageId": "COMPLETE", "suppressBaseRewards": true, "moneyDelta": 40, "reputationDelta": 23, "days": 3, "addFact": "水闸改由两姓佃户共管，一闸两钥的规矩沿用下来。" },
+              "success": { "text": "闸主收下你整笔酬银，交出钥匙。两姓佃户立刻开闸放水，约好日后轮值。", "nextStageId": "COMPLETE", "suppressBaseRewards": true, "reputationDelta": 18, "days": 3, "addFact": "调解人舍出全部酬银，换来佃户轮管水闸。" },
+              "failure": { "text": "闸主临时涨价，族老也不肯认账。天色渐晚，众人又在祠堂前吵成一团。", "nextStageId": "s2", "days": 1 },
+              "crit_failure": { "text": "闸主诬你借机谋吞公产，纠集人手连夜砸断水闸，两姓从此各筑一道土坝。", "nextStageId": "FAIL", "reputationDelta": -10, "days": 2, "addFact": "闸权争议酿成断渠，两姓各筑土坝，水怨越积越深。" }
             }
           }
         ]
@@ -350,8 +478,8 @@
   {
     "id": "q_hunt",
     "archetype": "狩猎驱兽",
-    "titleTemplate": "清剿{target}伤人恶兽",
-    "summaryTemplate": "近来一头凶戾老熊/恶狼盘踞{target}，已有两户樵夫遇害。{giver}凑齐赏银，恳请好手入山除害。",
+    "titleTemplate": "清剿{target}近郊伤人恶兽",
+    "summaryTemplate": "近来有猛兽盘踞{target}近郊，已有两户樵夫遇害。{giver}凑齐赏银，恳请好手入山除害后回乡报信。",
     "hookPreference": ["background", "reputation", "wish"],
     "rewardMoney": 210,
     "rewardReputation": 15,
@@ -431,7 +559,7 @@
         "id": "s3",
         "title": "献皮领赏",
         "description": "恶兽已除或已远遁，你需整理猎获返回乡里报信领赏。",
-        "locationHint": "current",
+        "locationHint": "other_settlement",
         "options": [
           {
             "id": "s3_skin",
@@ -582,8 +710,8 @@
   {
     "id": "q_rescue",
     "archetype": "营救",
-    "titleTemplate": "夜救肉票出{target}",
-    "summaryTemplate": "{giver}的幼亲被一股悍匪劫至{target}荒庙勒索重金，报官恐遭撕票，恳请你设法救人脱险。",
+    "titleTemplate": "从荒庙救人回{target}",
+    "summaryTemplate": "{giver}的幼亲被一股悍匪劫至荒庙勒索重金，报官恐遭撕票，恳请你设法救人并护送回{target}。",
     "hookPreference": ["close_npc", "wish", "reputation"],
     "rewardMoney": 230,
     "rewardReputation": 16,
@@ -745,7 +873,7 @@
         "id": "s2",
         "title": "关卡刁难",
         "description": "行至官道税卡，守卡什长倚着木栅眯眼打量药车，张口便要加收三倍过路“验药银”。",
-        "locationHint": "other_settlement",
+        "locationHint": "wilderness",
         "options": [
           {
             "id": "s2_persuade",
@@ -964,8 +1092,8 @@
   {
     "id": "q_heal",
     "archetype": "医治",
-    "titleTemplate": "求药赴{target}平息怪疫",
-    "summaryTemplate": "乡中突发寒热怪症，已有数户卧床不起。{giver}听说{target}荒崖生有对症草药，恳请你查清病源并筹药救急。",
+    "titleTemplate": "赴{target}求药平息怪疫",
+    "summaryTemplate": "{target}突发寒热怪症，已有数户卧床不起。{giver}听说附近荒崖生有对症草药，恳请你查清病源并筹药救急。",
     "hookPreference": ["close_npc", "reputation", "wish"],
     "rewardMoney": 175,
     "rewardReputation": 20,
@@ -977,7 +1105,7 @@
         "id": "s1",
         "title": "诊察病源",
         "description": "病患皆畏寒高烧、舌苔发黑，村口老井水味微涩，众说纷纭甚至有人疑心鬼神作祟。",
-        "locationHint": "current",
+        "locationHint": "other_settlement",
         "options": [
           {
             "id": "s1_med",
@@ -1045,7 +1173,7 @@
         "id": "s3",
         "title": "煎药分施",
         "description": "大锅药汤已在祠堂支起，焦急的病患家属蜂拥而上争抢药碗，秩序濒临失控。",
-        "locationHint": "current",
+        "locationHint": "other_settlement",
         "options": [
           {
             "id": "s3_brew",

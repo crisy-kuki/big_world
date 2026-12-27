@@ -632,12 +632,13 @@ export function createGeneratedNpc(
 
 /**
  * Graduates a character whose occupation is still `'幼童'` into an adult occupation,
- * starter skills (if all 0), and basic pocket money (if 0).
+ * starter skills (on top of family lessons), and basic pocket money (if 0).
  */
 export function promoteMinorCharacterToAdult(
   ch: Character,
   pack: EraPack,
   rng: RngState,
+  events: WorldSave['eventLog'] = [],
 ): { character: Character; rng: RngState } {
   let r = rng;
   const [adultOcc, r1] = pickOne(r, pack.occupationsByClass[ch.socialClass]);
@@ -645,12 +646,14 @@ export function promoteMinorCharacterToAdult(
 
   const hasAnySkill = Object.values(ch.skills).some((v) => v > 0);
   const skills = { ...ch.skills };
-  if (!hasAnySkill) {
+  if (!hasAnySkill || events.some(e => e.type === 'family_lesson' && e.payload?.studentId === ch.id)) {
     const skillKeys = Object.keys(skills) as Array<keyof Skills>;
     const skillCount = ch.socialClass === 'gentry' ? 3 : 2;
     for (let i = 0; i < skillCount; i++) {
+      const available = hasAnySkill ? skillKeys.filter(k => skills[k] < 2) : skillKeys;
+      if (!available.length) break;
       let sk: keyof Skills;
-      [sk, r] = pickOne(r, skillKeys);
+      [sk, r] = pickOne(r, available);
       skills[sk] = Math.min(2, skills[sk] + 1);
     }
   }

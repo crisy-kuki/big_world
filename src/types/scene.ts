@@ -1,5 +1,5 @@
 import type { TranslatedFreeAction } from './ai';
-import type { AttributeKey, SkillKey } from './character';
+import type { AttributeKey, SearchAction, SkillKey, Trade } from './character';
 import type {
   DifficultyTier,
   PendingRoll,
@@ -18,9 +18,11 @@ export interface ActiveQuest {
   giverName: string;
   hookText: string;
   targetLocationId: string;
+  /** Separate stop on a mixed route. Older saves use targetLocationId for every stop. */
+  wildernessLocationId?: string;
   currentStageId: string;
   stageIndex: number;
-  status: 'active' | 'completed' | 'failed' | 'abandoned_by_death';
+  status: 'active' | 'completed' | 'failed' | 'abandoned_by_death' | 'handed_over';
   startedYear: number;
   rewardMoney: number;
   rewardReputation: number;
@@ -37,6 +39,7 @@ export interface QuestOffer {
   giverName: string;
   hookText: string;
   targetLocationId: string;
+  wildernessLocationId?: string;
   difficultyLabel: string;
   rewardMoney: number;
   legendId?: string;
@@ -46,12 +49,24 @@ export interface QuestOffer {
 export interface LegacyQuestHook {
   id: string;
   originalQuestId: string;
+  /** Older saves can recover these details from the archived original quest. */
+  isRetirement?: boolean;
+  giverName?: string;
+  currentStageId?: string;
+  stageIndex?: number;
+  rewardMoney?: number;
+  rewardReputation?: number;
+  rewardSkill?: SkillKey;
+  legendId?: string;
+  isLegacyLegendQuest?: boolean;
+  acceptedQuestId?: string;
   archetypeId: string;
   deceasedId: string;
   deceasedName: string;
   title: string;
   summary: string;
   targetLocationId: string;
+  wildernessLocationId?: string;
   giverNpcId: string;
   accepted: boolean;
   dismissed: boolean;
@@ -137,6 +152,9 @@ export interface SceneView {
 }
 
 export type GameCommand =
+  | { type: 'KIN_SEARCH'; action: SearchAction }
+  | { type: 'PRACTICE_TRADE'; trade: Trade }
+  | { type: 'ESTABLISH_TRADE'; groupId?: string }
   | { type: 'INFANCY_CHOOSE_DOMAIN'; domain: WorldDomain; choiceId?: string }
   | { type: 'INFANCY_SKIP' }
   | { type: 'INFANCY_QUICK_ECHO' }
@@ -144,6 +162,7 @@ export type GameCommand =
   | { type: 'TRAVEL'; destLocationId: string; multiHop?: boolean }
   | { type: 'TALK_NPC'; npcId: string; intent: 'ask' | 'rumor' | 'gift' | 'trade' | 'quest' | 'intimidate' | 'persuade' }
   | { type: 'FORM_BOND'; npcId: string; bondKind: 'sworn' | 'marry' | 'apprentice' }
+  | { type: 'TEACH_FAMILY'; npcId: string; skill: SkillKey }
   | { type: 'USE_ITEM'; itemId: string }
   | { type: 'PAWN_ITEM'; itemId: string }
   | { type: 'GIFT_ITEM'; itemId: string; npcId: string }
@@ -169,7 +188,7 @@ export type GameCommand =
   | { type: 'CHOOSE_WISH'; wishId: string; customTitle?: string; customDescription?: string }
   | { type: 'START_PASSING_YEARS'; years?: number }
   | { type: 'CONFIRM_PASSING_YEARS' }
-  | { type: 'AFTERMATH_ACTION'; verb: 'bury' | 'loot' | 'report' | 'accept_legacy' | 'leave' }
+  | { type: 'AFTERMATH_ACTION'; verb: 'bury' | 'loot' | 'report' | 'accept_legacy' | 'leave'; hookId?: string }
   | { type: 'FREE_ACTION_TRANSLATED'; translated: TranslatedFreeAction }
   | { type: 'CHOOSE_TAKEOVER'; candidateId: string }
   | { type: 'CHOOSE_REINCARNATE' }

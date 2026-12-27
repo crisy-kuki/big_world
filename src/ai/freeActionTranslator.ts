@@ -4,7 +4,7 @@ import type { EraPack } from '@/types/era';
 import type { WorldSave } from '@/types/world';
 import { CODEX_LIMITS } from '@/engine/constants';
 import { buildAiContextSlice } from '@/engine/contextBuilder';
-import { getLegalQuestExits, getRequiredLocationForQuestStage } from '@/engine/questEngine';
+import { getFocusedQuest, getLegalQuestExits, getRequiredLocationForQuestStage } from '@/engine/questEngine';
 import { isAiReady } from './aiConfigStore';
 import { runValidatedJsonTask } from './aiGuard';
 import type { ClientRequestOptions } from './openaiClient';
@@ -106,7 +106,7 @@ export async function translateFreeAction(
 
   const slice = buildAiContextSlice(save, pack);
   const pc = save.characters[save.activeCharacterId];
-  const activeQuest = save.activeQuests.find((q) => q.status === 'active');
+  const activeQuest = getFocusedQuest(save, pack);
   const requiredLocId = activeQuest ? getRequiredLocationForQuestStage(activeQuest, pack) : null;
   const canAdvanceQuest = Boolean(activeQuest && (!requiredLocId || pc?.locationId === requiredLocId));
   const legalExits = canAdvanceQuest && activeQuest ? getLegalQuestExits(activeQuest, pack) : null;

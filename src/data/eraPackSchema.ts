@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseBook } from '@/sim/rules';
 import type { EraPack } from '@/types/era';
 
 const attributeKeySchema = z.enum(['physique', 'agility', 'mind', 'charm']);
@@ -172,6 +173,13 @@ const questArchetypeSchema = z.object({
 });
 
 export const eraPackSchema = z.object({
+  simulation: z.unknown().transform((raw, ctx) => {
+    try { return parseBook(raw); }
+    catch (error) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: (error as Error).message });
+      return z.NEVER;
+    }
+  }).optional(),
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().min(1),

@@ -155,7 +155,7 @@ const REPUBLIC_EVENTS: WorldEventEntry[] = [
     title: '棚户时疫',
     text: '闸北棚户区爆发伤寒，你奔走期间染病发烧，元气大伤。',
     factSummary: '棚户区流行伤寒，西医诊所人满为患。',
-    effects: { hpDelta: -4, addScar: { name: '旧年肺弱病根', maxHpPenalty: 1 } },
+    effects: { hpDelta: -4, factTag: 'plague', addScar: { name: '旧年肺弱病根', maxHpPenalty: 1 } },
   },
   {
     id: 'rp_h_f',
@@ -764,7 +764,7 @@ export function loadRepublicEraPack(): EraPack {
         { id: 'rp_w_renown', kind: 'renown', title: '神探名动旧城', description: '连破奇案、仗义发声，在旧城赢得 30 点以上名声。', targetAmount: 30 },
         { id: 'rp_w_wealth', kind: 'wealth', title: '商埠立业发家', description: '积累 350 钱盘下体面字号，于乱世稳住身家。', targetAmount: 350 },
         { id: 'rp_w_relic', kind: 'relic', title: '揭开旧城秘案', description: '追查三桩盘根错节的委托，令真相大白于天下。' },
-        { id: 'rp_w_find', kind: 'find_kin', title: '乱世寻亲团圆', description: '在兵荒马乱的商埠打听亲人下落，完成三桩托付积攒人脉。', triggerFlag: 'war_orphan' },
+        { id: 'rp_w_find', kind: 'find_kin', title: '乱世寻亲团圆', description: '从旧家书出发，查访军籍和知情人，找到失散的族亲。', triggerFlag: 'war_orphan' },
       ],
       worldEvents: REPUBLIC_EVENTS,
       questArchetypes: REPUBLIC_QUESTS,

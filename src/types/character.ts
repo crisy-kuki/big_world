@@ -60,6 +60,20 @@ export interface Item {
   originCharacterId?: string;
 }
 
+export type SearchAction = 'letter' | 'records' | 'contacts' | 'home' | 'hide' | 'report' | 'memorial';
+
+export interface KinSearch {
+  name: string;
+  startedYear: number;
+  originId: string;
+  homeId: string;
+  archiveId: string;
+  refugeId: string;
+  stage: 'archive' | 'refuge' | 'resolved';
+  evidence?: 'roster' | 'witness' | 'rumor';
+  ending?: 'home' | 'hide' | 'report' | 'memorial';
+}
+
 export interface Wish {
   id: string;
   title: string;
@@ -67,6 +81,7 @@ export interface Wish {
   kind: 'find_kin' | 'wealth' | 'renown' | 'avenge' | 'relic' | 'peace';
   targetNpcId?: string;
   targetAmount?: number;
+  search?: KinSearch;
   completed: boolean;
 }
 
@@ -95,6 +110,15 @@ export type Attributes = Record<AttributeKey, number>;
 export type Skills = Record<SkillKey, number>;
 export type SkillProgress = Partial<Record<SkillKey, number>>;
 
+export type Trade = 'craft' | 'trade' | 'medicine' | 'lore' | 'combat' | 'survival' | 'persuasion';
+
+export interface Career {
+  trade: Trade;
+  jobs: number;
+  baseId?: string;
+  sponsorId?: string;
+}
+
 export interface Character {
   id: string;
   name: string;
@@ -111,6 +135,7 @@ export interface Character {
   homeLocationId: string;
   locationId: string;
   occupation: string;
+  career?: Career;
   attributes: Attributes;
   skills: Skills;
   skillProgress: SkillProgress;

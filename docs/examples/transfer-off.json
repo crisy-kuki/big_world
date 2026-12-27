@@ -1,0 +1,176 @@
+{
+  "version": 2,
+  "title": "规则对照 · 授权关闭",
+  "description": "用同一组参与者和地点，检查一次授权的效果。",
+  "terms": {
+    "actor": "个体",
+    "site": "区",
+    "group": "组合",
+    "cycle": "轮",
+    "medium": "信号"
+  },
+  "calendar": {
+    "hoursPerDay": 12,
+    "daysPerMonth": 5,
+    "monthsPerYear": 4
+  },
+  "features": [
+    "learning",
+    "environment",
+    "parallel"
+  ],
+  "species": [
+    {
+      "name": "类型甲",
+      "abilities": []
+    }
+  ],
+  "attributes": [],
+  "skills": [],
+  "resources": [
+    "份额"
+  ],
+  "items": [],
+  "roles": [],
+  "recipes": [],
+  "abilities": [],
+  "laws": [],
+  "technology": [
+    "方法甲"
+  ],
+  "institutions": [],
+  "sites": [
+    {
+      "name": "A",
+      "terrain": "类型一",
+      "stock": {},
+      "supply": {},
+      "demand": {},
+      "condition": 70,
+      "knowledge": [],
+      "institution": ""
+    },
+    {
+      "name": "B",
+      "terrain": "类型一",
+      "stock": {},
+      "supply": {},
+      "demand": {},
+      "condition": 70,
+      "knowledge": [],
+      "institution": ""
+    },
+    {
+      "name": "C",
+      "terrain": "类型一",
+      "stock": {},
+      "supply": {},
+      "demand": {},
+      "condition": 70,
+      "knowledge": [],
+      "institution": ""
+    }
+  ],
+  "roads": [
+    {
+      "from": "A",
+      "to": "B",
+      "hours": 9
+    },
+    {
+      "from": "B",
+      "to": "C",
+      "hours": 6
+    }
+  ],
+  "actors": [
+    {
+      "name": "甲一",
+      "species": "类型甲",
+      "site": "A",
+      "age": 0,
+      "traits": [],
+      "desire": "",
+      "fear": "",
+      "boundary": "",
+      "secret": "",
+      "attributes": {},
+      "skills": {},
+      "roles": [],
+      "assets": {
+        "份额": 2
+      },
+      "knowledge": []
+    },
+    {
+      "name": "甲二",
+      "species": "类型甲",
+      "site": "A",
+      "age": 0,
+      "traits": [],
+      "desire": "",
+      "fear": "",
+      "boundary": "",
+      "secret": "",
+      "attributes": {},
+      "skills": {},
+      "roles": [],
+      "assets": {
+        "份额": 2
+      },
+      "knowledge": [
+        "方法甲"
+      ]
+    }
+  ],
+  "groups": [],
+  "tensions": [],
+  "signal": {
+    "hoursPerHop": 1,
+    "distortion": 0
+  },
+  "mechanisms": [
+    {
+      "name": "传递记录",
+      "enabled": false,
+      "trigger": "manual",
+      "target": true,
+      "aliases": [
+        "共忆"
+      ],
+      "consent": 0,
+      "hours": 2,
+      "cost": {
+        "份额": 1
+      },
+      "cooldown": 6,
+      "when": {
+        "feature": "learning",
+        "all": [
+          {
+            "kind": "knowledge",
+            "key": "方法甲",
+            "who": "target"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "kind": "transfer",
+          "key": "方法甲"
+        },
+        {
+          "kind": "status",
+          "key": "刚接收",
+          "hours": 6
+        },
+        {
+          "kind": "event",
+          "title": "核实来源",
+          "days": 2,
+          "delay": 4
+        }
+      ]
+    }
+  ]
+}

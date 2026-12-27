@@ -30,27 +30,29 @@ const otherSlots = computed(() =>
     const existing = store.slots.value.find((s) => s.slotId === slotId);
     return {
       slotId,
+      empty: !existing,
       label: existing
-        ? `${slotId}（已有：${existing.worldTitle} 第${existing.generation}世，将覆盖）`
+        ? `${slotId} · ${store.slotLabel(existing)}（将覆盖）`
         : `${slotId}（空槽位）`,
     };
   }),
 );
-const forkTargetSlot = ref<string>(
-  ALL_SAVE_SLOTS.find((id) => id !== store.currentSlotId.value) ?? '',
-);
+const forkTargetSlot = ref('');
 
 watch(otherSlots, (list) => {
   if (!list.some((s) => s.slotId === forkTargetSlot.value)) {
-    forkTargetSlot.value = list[0]?.slotId ?? '';
+    forkTargetSlot.value = (list.find((s) => s.empty) ?? list[0])?.slotId ?? '';
   }
-});
+}, { immediate: true });
 
 async function handleForkSave() {
   if (!forkTargetSlot.value || forkTargetSlot.value === store.currentSlotId.value) return;
-  const ok = await store.forkSaveToSlot(forkTargetSlot.value);
+  const target = forkTargetSlot.value;
+  notice.value = null;
+  const ok = await store.forkSaveToSlot(target);
   if (ok) {
-    notice.value = `已将当前世界分支另存至 ${forkTargetSlot.value}，可随时从标题页切换体验不同走向。`;
+    notice.value = `已将当前世界分支另存至 ${target}，可随时从标题页切换体验不同走向。`;
+    forkTargetSlot.value = otherSlots.value.find((s) => s.empty)?.slotId ?? target;
   }
 }
 const timelineGroups = computed(() => buildWorldTimeline(save.value, timelineFilter.value, 'desc'));
@@ -344,7 +346,7 @@ async function handleImport(event: Event) {
             复制当前完整世界快照到另一个槽位，不离开当前进度。
           </p>
           <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
-            <select v-model="forkTargetSlot" style="flex: 1; min-width: 220px;">
+            <select v-model="forkTargetSlot" aria-label="分支存档槽位" style="flex: 1; min-width: 0; max-width: 100%;">
               <option v-for="s in otherSlots" :key="s.slotId" :value="s.slotId">
                 {{ s.label }}
               </option>
@@ -362,7 +364,7 @@ async function handleImport(event: Event) {
 
         <div class="sub-box">
           <strong>从文件导入存档（覆盖当前槽位 {{ store.currentSlotId.value }}）</strong>
-          <p class="muted">导入前会自动校验格式与迁移旧版本；损坏文件将被拒绝且不破坏现有存档。</p>
+          <p class="muted">导入前会先校验格式并迁移旧版本。原有进度可在标题页的「最近备份」中恢复。</p>
           <input type="file" accept=".json,application/json" :disabled="store.busy.value" @change="handleImport" />
         </div>
       </div>

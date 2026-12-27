@@ -48,13 +48,26 @@ const WorldBibleChatDrawer = defineAsyncComponent(
 );
 
 const store = useGameStore();
+const emit = defineEmits<{worlds: [pack?:EraPack]}>();
 const showAiModal = ref(false);
 const showEraWorkshop = ref(false);
 const locationCount = ref<number>(9);
 const startLocationId = ref<string>('');
 const startAsAdult = ref<boolean>(false);
 
-const selectedSlot = ref('slot_1');
+const slotsReady = ref(false);
+const upgradingSlots = ref(false);
+const selectedSlot = ref(ALL_SAVE_SLOTS[0]);
+const occupied = computed(() => new Map(store.slots.value.map((slot) => [slot.slotId, slot])));
+const freeSlot = computed(() => ALL_SAVE_SLOTS.find((id) => !occupied.value.has(id)));
+const selectedWorld = computed(() => occupied.value.get(selectedSlot.value));
+const slotOptions = computed(() => ALL_SAVE_SLOTS.map((id, i) => {
+  const existing = occupied.value.get(id);
+  return { id, label: `槽位 ${i + 1} · ${existing ? store.slotLabel(existing) : '空槽位'}` };
+}));
+watch(occupied, () => {
+  selectedSlot.value = freeSlot.value ?? ALL_SAVE_SLOTS[0];
+});
 const lastPlayedSlotMeta = computed(() =>
   lastPlayedSlotId.value
     ? (store.slots.value.find((s) => s.slotId === lastPlayedSlotId.value) ?? null)
@@ -594,8 +607,13 @@ const socialClassOptions: SocialClass[] = [
   'gentry',
 ];
 
-onMounted(() => {
-  store.refreshSlots();
+onMounted(async () => {
+  try {
+    await store.refreshSlots(() => { upgradingSlots.value = true; });
+    slotsReady.value = true;
+  } catch {
+    store.errorMessage.value = '无法读取本地存档，请检查浏览器存储权限后刷新页面。';
+  }
 });
 
 function selectPreset(presetId: string) {
@@ -890,7 +908,8 @@ watch(
   },
 );
 
-async function handleCreate() {
+async function handleCreate(quick = false) {
+  if (!slotsReady.value) return;
   cancelWorldDraft(true);
   await store.startNewWorld(selectedSlot.value, {
     seed: seed.value.trim() || 'default-seed',
@@ -901,7 +920,7 @@ async function handleCreate() {
     ironman: ironman.value,
     locationCount: Math.max(5, Math.floor(Number(locationCount.value) || 9)),
     startLocationId: startLocationId.value || undefined,
-    startAsAdult: startAsAdult.value,
+    startAsAdult: quick || startAsAdult.value,
     customBackground: buildCustomPayload(),
   });
 }
@@ -910,9 +929,12 @@ async function handleImportFile(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   if (!file) return;
+  const target = selectedSlot.value;
   try {
     const text = await file.text();
-    await store.importSaveIntoSlot(selectedSlot.value, text);
+    await store.importSaveIntoSlot(target, text);
+  } catch {
+    store.errorMessage.value = '无法读取存档文件，请检查文件后重试。';
   } finally {
     input.value = '';
   }
@@ -932,6 +954,14 @@ async function handleImportFile(event: Event) {
       </div>
       <p v-if="store.launcherNotice.value" class="muted launcher-note">{{ store.launcherNotice.value }}</p>
     </header>
+
+    <div class="card worlds-banner" style="border-left: 4px solid var(--jade)">
+      <div>
+        <strong class="serif">演化世界</strong>
+        <div class="muted">从空白规则或当前世界包开始。自由行动，观察个体与环境的长期变化。</div>
+      </div>
+      <button class="jade" @click="emit('worlds')">世界书与演化模拟</button>
+    </div>
 
     <div v-if="lastPlayedSlotMeta" class="card resume-last-banner">
       <div>
@@ -953,6 +983,16 @@ async function handleImportFile(event: Event) {
       </button>
     </div>
 
+    <div v-else-if="slotsReady && store.slots.value.length === 0" class="card resume-last-banner">
+      <div>
+        <strong class="serif">初入此世</strong>
+        <div class="muted">从成年开始，选一个心愿，再向身边的人打听消息。也可以在下方自定出身与世道。</div>
+      </div>
+      <button type="button" class="primary" :disabled="store.busy.value" @click="handleCreate(true)">
+        快速开始 · 成年入世
+      </button>
+    </div>
+
     <div v-if="store.worldIntroStreaming.value || store.worldIntroStreamText.value" class="card" style="margin-bottom: 1rem; border-color: var(--gold); background: var(--bg-warm-banner);">
       <strong class="serif">正在以 AI 扩写开篇世界志…</strong>
       <p style="margin: 0.4rem 0 0; white-space: pre-line;">{{ store.worldIntroStreamText.value }}<span v-if="store.worldIntroStreaming.value">▍</span></p>
@@ -968,8 +1008,11 @@ async function handleImportFile(event: Event) {
         <h2 class="serif">已有世界存档</h2>
         <p class="muted">每个槽位保存一整座持久世界（含历代生平、留痕与地图探索）。</p>
 
-        <div v-if="store.slots.value.length === 0" class="empty-slots muted">
-          暂无存档，可在右侧新建一座世界或导入 JSON 存档文件。
+        <div v-if="!slotsReady" class="empty-slots muted" role="status">
+          {{ upgradingSlots ? '正在升级存档，请关闭其他打开旧版《大世书》的标签页。本页会自动继续。' : '正在读取本地存档…' }}
+        </div>
+        <div v-else-if="store.slots.value.length === 0" class="empty-slots muted">
+          暂无存档，可以新建一座世界或导入 JSON 存档文件。
         </div>
 
         <ul v-else class="slot-list">
@@ -989,8 +1032,26 @@ async function handleImportFile(event: Event) {
         </ul>
 
         <div class="import-box">
-          <label class="muted">导入世界存档（写入选中槽位 {{ selectedSlot }}）：</label>
-          <input type="file" accept=".json,application/json" :disabled="store.busy.value" @change="handleImportFile" />
+          <label class="muted">导入世界存档 · {{ selectedSlot }} {{ selectedWorld ? '将覆盖已有世界' : '空槽位' }}</label>
+          <input type="file" accept=".json,application/json" :disabled="!slotsReady || store.busy.value" @change="handleImportFile" />
+        </div>
+
+        <div v-if="store.backups.value.length" class="import-box">
+          <strong class="serif">最近备份</strong>
+          <span class="muted">每个槽位保留一份被覆盖或删除的进度。恢复时，槽内现有进度会转为备份。</span>
+          <ul class="slot-list">
+            <li v-for="backup in store.backups.value" :key="backup.slotId" class="slot-item">
+              <div>
+                <strong>{{ backup.worldTitle }}</strong>
+                <span class="badge">{{ backup.slotId }}</span>
+                <div class="muted">第 {{ backup.generation }} 世 · {{ backup.characterName }} · {{ backup.year }}年</div>
+                <small class="muted">{{ new Date(backup.updatedAt).toLocaleString('zh-CN') }}</small>
+              </div>
+              <button type="button" :disabled="store.busy.value" @click="store.restoreBackup(backup.slotId)">
+                恢复备份
+              </button>
+            </li>
+          </ul>
         </div>
       </section>
 
@@ -1000,11 +1061,12 @@ async function handleImportFile(event: Event) {
 
         <div class="field">
           <label>存档槽位（共 6 个槽位）</label>
-          <select v-model="selectedSlot">
-            <option v-for="(slotId, idx) in ALL_SAVE_SLOTS" :key="slotId" :value="slotId">
-              槽位 {{ idx + 1 }} ({{ slotId }})
+          <select v-model="selectedSlot" aria-label="存档槽位" :disabled="!slotsReady || store.busy.value">
+            <option v-for="slot in slotOptions" :key="slot.id" :value="slot.id">
+              {{ slot.label }}
             </option>
           </select>
+          <small v-if="selectedWorld" class="slot-warning">此槽已有世界，新建或导入将覆盖当前进度。</small>
         </div>
 
         <div class="field">
@@ -1625,7 +1687,7 @@ async function handleImportFile(event: Event) {
           </div>
         </div>
 
-        <button class="primary" style="width: 100%; margin-top: 0.6rem;" :disabled="store.busy.value" @click="handleCreate">
+        <button class="primary" style="width: 100%; margin-top: 0.6rem;" :disabled="!slotsReady || store.busy.value" @click="handleCreate()">
           {{ store.busy.value ? '正在建立世界…' : '开启新世界并随机出生' }}
         </button>
       </section>
@@ -1634,6 +1696,7 @@ async function handleImportFile(event: Event) {
     <AiSettingsModal v-if="showAiModal" @close="showAiModal = false" />
     <EraPackWorkshopModal
       v-if="showEraWorkshop"
+      @worlds="emit('worlds', $event)"
       @close="showEraWorkshop = false"
       @apply-pack="handleApplyWorkshopPack"
     />
@@ -1666,7 +1729,7 @@ async function handleImportFile(event: Event) {
   margin: 0.5rem 0 0;
   font-size: 0.9rem;
 }
-.resume-last-banner {
+.resume-last-banner, .worlds-banner {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1678,9 +1741,10 @@ async function handleImportFile(event: Event) {
 }
 .setup-grid {
   display: grid;
-  grid-template-columns: 1fr 1.2fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   gap: 1.2rem;
 }
+.slot-warning { color: var(--crimson); }
 .map-preview-box {
   margin-top: 0.35rem;
   border: 1px solid var(--border-strong);
@@ -1727,6 +1791,9 @@ async function handleImportFile(event: Event) {
 }
 .slot-item {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  overflow-wrap: anywhere;
   justify-content: space-between;
   align-items: center;
   padding: 0.65rem 0.8rem;

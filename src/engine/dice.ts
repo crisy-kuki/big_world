@@ -174,6 +174,9 @@ export function evaluateRollCircumstances(
   const locId = input.locationId ?? actor.locationId;
   const localGroups = (save.groupCards ?? []).filter((g) => g.locationId === locId);
   const memberGroup = localGroups.find((g) => actor.groupIds?.includes(g.id));
+  if (actor.career && actor.career.baseId === locId && actor.career.trade === input.skill) {
+    advantageReasons.push(`在本地以「${actor.occupation}」立业`);
+  }
   if (memberGroup) {
     advantageReasons.push(`身在所属「${memberGroup.name}」地盘`);
   } else if (actor.reputation <= -20 && input.skill === 'intimidate') {

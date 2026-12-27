@@ -11,6 +11,7 @@ import { resetClockByKind, syncSystemClocks, tickClocksOnSetback } from './clock
 import { shiftGroupClout } from './codexEngine';
 import {
   BASELINE,
+  annualTradeIncome,
   computeLongevityDc,
   computeMaxHp,
   computeNearDeathDc,
@@ -21,6 +22,7 @@ import { evaluateD20Tier, resolvePendingRoll, startSkillCheck } from './dice';
 import { allocateId, appendEventLog, appendNarrative } from './eventLog';
 import { rollOraclePrompt } from './oracleEngine';
 import { nextFloat, nextInt, pickOne } from './prng';
+import { advanceRegionalDevelopments } from './regionalDevelopments';
 import { evaluateStoryteller, recordStorytellerOutcome } from './storyteller';
 import { rollAdultWorldDice } from './worldDice';
 import { createGeneratedNpc, promoteMinorCharacterToAdult } from './worldGen';
@@ -130,7 +132,7 @@ export function runYearlyWorldTick(
       ch.occupation === '幼童' &&
       age >= BASELINE.adulthoodAge
     ) {
-      const grad = promoteMinorCharacterToAdult(ch, pack, r);
+      const grad = promoteMinorCharacterToAdult(ch, pack, r, nextSave.eventLog);
       r = grad.rng;
       updatedChars[id] = grad.character;
     }
@@ -554,6 +556,7 @@ export function runYearlyWorldTick(
     }
   }
 
+  nextSave = advanceRegionalDevelopments(nextSave, yearlySummaries);
   nextSave = appendEventLog(nextSave, {
     type: 'year_passed',
     summary: `岁次更迭至 ${nextYear} 年（郡中在世有名人物 ${livingCount} 人）`,
@@ -657,7 +660,9 @@ export function enterPassingYears(
           ? [-14, 10]
           : [5, 18];
     const [netPerYear, r1] = nextInt(nextSave.rngState, minNet, maxNet);
-    const grossEarned = netPerYear * years;
+    const tradeIncome = pc.career?.baseId ? annualTradeIncome(!!pc.career.sponsorId) * years : 0;
+    const grossEarned = netPerYear * years + tradeIncome;
+    if (tradeIncome) summaryLines.push(`「${pc.occupation}」的营生额外进账 ${tradeIncome} 钱，已计入家计。`);
     const wealthUpkeep =
       pc.money > 400 ? Math.round((pc.money - 400) * 0.15 * years) : 0;
     const netMoneyDelta = grossEarned - wealthUpkeep;

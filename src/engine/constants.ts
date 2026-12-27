@@ -177,6 +177,8 @@ export const ATTRIBUTE_LABELS: Record<AttributeKey, string> = {
   charm: '人缘',
 };
 
+export const annualTradeIncome = (sponsored: boolean) => sponsored ? 8 : 16;
+
 export const SKILL_LABELS: Record<SkillKey, string> = {
   combat: '武艺',
   stealth: '潜行',
@@ -246,9 +248,14 @@ export const QUEST_STATUS_LABELS: Record<string, string> = {
   completed: '已完成',
   failed: '已失败',
   abandoned_by_death: '身故未竟',
+  handed_over: '归隐交托',
 };
 
 export const EVENT_LOG_TYPE_LABELS: Record<string, string> = {
+  kin_search: '寻亲记',
+  family_lesson: '家门传艺',
+  trade_practiced: '营生历练',
+  trade_established: '立业',
   world_created: '开天建世',
   character_born: '降生入世',
   came_of_age: '成年立身',
@@ -257,6 +264,7 @@ export const EVENT_LOG_TYPE_LABELS: Record<string, string> = {
   world_event: '世界骰事件',
   quest_accepted: '接下委托',
   quest_completed: '委托完成',
+  quest_relationship: '托付与交情',
   quest_failed: '委托失利',
   quests_converted_to_legacy: '遗愿留痕',
   wish_completed: '夙愿得偿',
@@ -302,6 +310,7 @@ export const EVENT_LOG_TYPE_LABELS: Record<string, string> = {
   trait_roleplay: '顺从本性',
   infancy_quick_echo: '前世回响',
   location_status_changed: '世态更易',
+  regional_change: '地方变迁',
   bond_formed: '缔结羁绊',
   trace_inspect: '察看留痕',
   trace_bury: '收敛立坟',

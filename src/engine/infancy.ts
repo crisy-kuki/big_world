@@ -462,8 +462,20 @@ function finalizeAdulthood(save: WorldSave, pack: EraPack): WorldSave {
       description: tpl.description,
       kind: tpl.kind,
       targetAmount: tpl.targetAmount,
-      targetNpcId: pc.family.parentIds[0],
       completed: false,
+    });
+  }
+  const lastLife = nextSave.biographies.at(-1);
+  const previous = lastLife && nextSave.characters[lastLife.characterId]?.wish;
+  if (lastLife && previous?.kind === 'find_kin' && !previous.completed && previous.search) {
+    // Keep the old identity and leads, but let the new protagonist decline the thread.
+    const index = candidateWishes.findIndex(w => w.kind === 'find_kin');
+    const [replaced] = candidateWishes.splice(index < 0 ? -1 : index, 1);
+    candidateWishes.unshift({
+      ...previous,
+      id: replaced.id,
+      title: `续寻亲人 · ${previous.search.name}`,
+      description: `循着${lastLife.name}留下的线索，继续查访${previous.search.name}的下落。`,
     });
   }
   const wish = candidateWishes[0];
@@ -511,7 +523,7 @@ function finalizeAdulthood(save: WorldSave, pack: EraPack): WorldSave {
       ch.occupation === '幼童' &&
       nextSave.year - ch.birthYear >= BASELINE.adulthoodAge
     ) {
-      const grad = promoteMinorCharacterToAdult(ch, pack, promoRng);
+      const grad = promoteMinorCharacterToAdult(ch, pack, promoRng, nextSave.eventLog);
       updatedChars[ch.id] = grad.character;
       promoRng = grad.rng;
     }
@@ -739,6 +751,7 @@ export function chooseAdultWish(
   if (!pc || save.phase !== 'adult') {
     throw new Error('当前阶段无法择定此生心愿。');
   }
+  if (pc.wish?.completed) throw new Error('此生心愿已达成。');
   const choices = save.pendingWishChoices ?? [];
   const chosen = choices.find((w) => w.id === wishId);
   if (!chosen) {

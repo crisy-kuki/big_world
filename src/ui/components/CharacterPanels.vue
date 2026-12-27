@@ -9,6 +9,7 @@ import {
   SOCIAL_CLASS_LABELS,
 } from '@/engine/constants';
 import { getLocationModifiers } from '@/engine/locationStatus';
+import { npcSeasonStatus } from '@/engine/npcMemory';
 import {
   computePawnValue,
   findClueRivalBuyers,
@@ -18,17 +19,22 @@ import {
 } from '@/engine/sceneEngine';
 import type { AttributeKey, SkillKey } from '@/types/character';
 import type { WorldSave } from '@/types/world';
+import type { ActiveQuestSummary, GameCommand } from '@/types/scene';
+import FamilyTeaching from './FamilyTeaching.vue';
+import ProfessionPanel from './ProfessionPanel.vue';
 
 const RelationGraphView = defineAsyncComponent(() => import('@/ui/components/RelationGraphView.vue'));
 
 const props = defineProps<{
   save: WorldSave;
+  quests?: ActiveQuestSummary[];
   disabled?: boolean;
   aiReady?: boolean;
-  initialTab?: 'character' | 'relations' | 'quests';
+  initialTab?: 'character' | 'relations' | 'quests' | 'career';
 }>();
 
 const emit = defineEmits<{
+  (e: 'command', cmd: GameCommand): void;
   (e: 'close'): void;
   (e: 'open-codex'): void;
   (e: 'locate-local'): void;
@@ -45,7 +51,7 @@ const emit = defineEmits<{
   (e: 'open-estate-cache', estateId: string): void;
 }>();
 
-const tab = ref<'character' | 'relations' | 'quests'>(props.initialTab ?? 'character');
+const tab = ref<NonNullable<typeof props.initialTab>>(props.initialTab ?? 'character');
 const relationViewMode = ref<'graph' | 'list'>('graph');
 const giftTargetByItem = ref<Record<string, string>>({});
 const buyerTargetByClue = ref<Record<string, string>>({});
@@ -76,6 +82,10 @@ function selectedGiftNpc(itemId: string): string {
   if (chosen && localAliveNpcs.value.some((n) => n.id === chosen)) return chosen;
   return localAliveNpcs.value[0]?.id ?? '';
 }
+
+const giftedNpcIds = computed(() => new Set(
+  localAliveNpcs.value.filter(npc => npcSeasonStatus(props.save, npc.id).gifted).map(npc => npc.id),
+));
 
 function handleGiftItem(itemId: string) {
   const npcId = selectedGiftNpc(itemId);
@@ -229,6 +239,7 @@ const relationRows = computed(() => {
           <button :class="{ primary: tab === 'character' }" @click="tab = 'character'">角色与身世</button>
           <button :class="{ primary: tab === 'relations' }" @click="tab = 'relations'">人际关系</button>
           <button :class="{ primary: tab === 'quests' }" @click="tab = 'quests'">委托与遗愿</button>
+          <button :class="{ primary: tab === 'career' }" @click="tab = 'career'">营生与家门</button>
         </div>
         <button @click="emit('close')">关闭</button>
       </header>
@@ -352,9 +363,11 @@ const relationRows = computed(() => {
                   type="button"
                   class="gold"
                   style="padding: 0.16rem 0.5rem; font-size: 0.78rem;"
+                  :disabled="giftedNpcIds.has(selectedGiftNpc(item.id))"
+                  title="每人每季可送一次礼，局部地图赠礼也算在内。"
                   @click="handleGiftItem(item.id)"
                 >
-                  赠予
+                  {{ giftedNpcIds.has(selectedGiftNpc(item.id)) ? '本季已送礼' : '赠予' }}
                 </button>
               </template>
             </div>
@@ -508,6 +521,11 @@ const relationRows = computed(() => {
         </ul>
       </div>
 
+      <div v-else-if="tab === 'career'" class="panel-body">
+        <ProfessionPanel :save="save" :disabled="disabled" @command="emit('command', $event)" />
+        <FamilyTeaching :save="save" :disabled="disabled || !!save.activeTroubleCrisis" @command="emit('command', $event)" />
+      </div>
+
       <div v-else-if="tab === 'relations'" class="panel-body">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.65rem; flex-wrap: wrap;">
           <div style="display: flex; gap: 0.4rem;">
@@ -575,6 +593,7 @@ const relationRows = computed(() => {
             </div>
             <p class="muted" style="margin: 0.25rem 0;">{{ q.summary }}</p>
             <div class="muted">委托人：{{ q.giverName }} · 酬银 {{ q.rewardMoney }} 钱</div>
+            <div v-if="q.status === 'active'">当前目标地 · {{ props.quests?.find(item => item.id === q.id)?.targetLocationName }}</div>
           </li>
         </ul>
 
@@ -758,6 +777,7 @@ const relationRows = computed(() => {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.45rem;
 }
 .grid-2 {

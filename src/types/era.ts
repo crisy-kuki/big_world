@@ -116,6 +116,7 @@ export interface WishTemplate {
 }
 
 export interface EraPack {
+  simulation?: import('@/sim/model').RuleBook;
   id: string;
   name: string;
   description: string;
