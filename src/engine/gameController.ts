@@ -6,26 +6,57 @@ import {
   chooseReincarnate,
   chooseTakeover,
   performAftermathAction,
+  retireCharacter,
   settleDeath,
 } from './deathAndLegacy';
-import { chooseInfancyDomain, commitInfancyRoll, skipInfancy } from './infancy';
+import {
+  chooseAdultWish,
+  chooseInfancyDomain,
+  commitInfancyRoll,
+  skipInfancy,
+  startQuickPredecessorEcho,
+} from './infancy';
 import { defaultNarrator, type NarratorPort } from './narrator';
-import { acceptQuest, commitQuestRoll, startQuestOption } from './questEngine';
+import {
+  acceptQuest,
+  checkWishCompletion,
+  commitQuestRoll,
+  startQuestOption,
+  trackActiveQuest,
+} from './questEngine';
 import {
   buildCurrentScene,
+  buyAncestralEstate,
   commitAdultActionRoll,
   commitCombatRoll,
   commitNearDeathRoll,
+  dismissCompanion,
+  dismissPassingYearsPrompt,
+  exploreCurrentLocation,
+  formBondWithNpc,
+  giftItem,
   interactWithBuilding,
   interactWithTrace,
+  inviteCompanion,
+  openEstateCache,
+  pawnItem,
   performHeal,
   performOddJob,
+  performOutlawJob,
   performRest,
+  performTraitRoleplay,
+  performTroubleAction,
+  sealEstateCache,
+  sellClueToRival,
   startCombatAction,
   startTranslatedFreeAction,
+  submitClueToYamen,
   talkToNpc,
+  travelRouteToLocation,
   travelToLocation,
   triggerNearDeathCheck,
+  useItem,
+  visitRetiredLegend,
 } from './sceneEngine';
 import {
   commitLongevityRoll,
@@ -50,6 +81,10 @@ export function dispatchGameCommand(
       nextSave = chooseInfancyDomain(save, command.domain, pack, command.choiceId);
       break;
 
+    case 'INFANCY_QUICK_ECHO':
+      nextSave = startQuickPredecessorEcho(save, pack);
+      break;
+
     case 'INFANCY_SKIP':
       nextSave = skipInfancy(save, pack);
       if (nextSave.phase === 'adult') {
@@ -67,7 +102,7 @@ export function dispatchGameCommand(
         }
       } else if (pending.purpose === 'quest') {
         const res = commitQuestRoll(save, command.rollId, command.decision, pack);
-        nextSave = res.save;
+        nextSave = checkWishCompletion(res.save);
         if (res.needsNearDeathCheck) {
           nextSave = triggerNearDeathCheck(nextSave, '执行委托途中重伤');
         }
@@ -75,7 +110,7 @@ export function dispatchGameCommand(
         nextSave = commitCombatRoll(save, command.rollId, command.decision).save;
       } else if (pending.purpose === 'adult_action') {
         const ar = commitAdultActionRoll(save, command.rollId, command.decision, pack);
-        nextSave = ar.save;
+        nextSave = checkWishCompletion(ar.save);
         if (ar.needsNearDeathCheck) {
           nextSave = triggerNearDeathCheck(nextSave, ar.cause);
         }
@@ -85,18 +120,54 @@ export function dispatchGameCommand(
       } else if (pending.purpose === 'longevity') {
         const lg = commitLongevityRoll(save, command.rollId, command.decision);
         nextSave = lg.survived ? lg.save : settleDeath(lg.save, '年迈寿终正寝', pack);
+      } else {
+        throw new Error(`暂不支持结算该类型掷骰：${pending.purpose}`);
       }
       break;
     }
 
     case 'TRAVEL':
-      nextSave = travelToLocation(save, command.destLocationId, pack);
-      nextSave = discoverEncounterGroupCard(nextSave, command.destLocationId).save;
+      nextSave = command.multiHop
+        ? travelRouteToLocation(save, command.destLocationId, pack)
+        : travelToLocation(save, command.destLocationId, pack);
+      if (nextSave.phase === 'adult' && nextSave.pendingRoll === null) {
+        const destId =
+          nextSave.characters[nextSave.activeCharacterId]?.locationId ?? command.destLocationId;
+        nextSave = discoverEncounterGroupCard(nextSave, destId).save;
+      }
+      break;
+
+    case 'ROLEPLAY_TRAIT':
+      nextSave = performTraitRoleplay(save, command.traitName, pack);
       break;
 
     case 'TALK_NPC':
       nextSave = talkToNpc(save, command.npcId, command.intent, pack);
       nextSave = ensureCharacterTraitCards(nextSave, command.npcId, 'encounter');
+      break;
+
+    case 'FORM_BOND':
+      nextSave = formBondWithNpc(save, command.npcId, command.bondKind, pack);
+      break;
+
+    case 'USE_ITEM':
+      nextSave = useItem(save, command.itemId);
+      break;
+
+    case 'PAWN_ITEM':
+      nextSave = pawnItem(save, command.itemId);
+      break;
+
+    case 'GIFT_ITEM':
+      nextSave = giftItem(save, command.itemId, command.npcId);
+      break;
+
+    case 'TROUBLE_ACTION':
+      nextSave = performTroubleAction(save, command.optionId);
+      break;
+
+    case 'DISMISS_PASSING_YEARS_PROMPT':
+      nextSave = dismissPassingYearsPrompt(save);
       break;
 
     case 'INTERACT_BUILDING':
@@ -131,6 +202,47 @@ export function dispatchGameCommand(
       nextSave = performOddJob(save, pack);
       break;
 
+    case 'OUTLAW_JOB':
+      nextSave = performOutlawJob(save, pack);
+      break;
+
+    case 'SELL_CLUE':
+      nextSave = sellClueToRival(save, command.clueId, command.buyerNpcId);
+      break;
+
+    case 'SUBMIT_CLUE_YAMEN':
+      nextSave = submitClueToYamen(save, command.clueId);
+      break;
+
+    case 'INVITE_COMPANION':
+      nextSave = inviteCompanion(save, command.npcId, command.hire);
+      break;
+
+    case 'DISMISS_COMPANION':
+      nextSave = dismissCompanion(save);
+      break;
+
+    case 'BUY_ESTATE':
+      nextSave = buyAncestralEstate(save, command.customName);
+      break;
+
+    case 'SEAL_ESTATE_CACHE':
+      nextSave = sealEstateCache(save, command.estateId, command.itemIds, command.message);
+      break;
+
+    case 'OPEN_ESTATE_CACHE':
+      nextSave = openEstateCache(save, command.estateId);
+      break;
+
+    case 'CHOOSE_WISH':
+      nextSave = chooseAdultWish(
+        save,
+        command.wishId,
+        command.customTitle,
+        command.customDescription,
+      );
+      break;
+
     case 'START_PASSING_YEARS':
       nextSave = enterPassingYears(save, command.years, pack).save;
       break;
@@ -154,6 +266,33 @@ export function dispatchGameCommand(
     case 'CHOOSE_REINCARNATE':
       nextSave = chooseReincarnate(save, pack);
       break;
+
+    case 'RETIRE_CHARACTER':
+      nextSave = retireCharacter(save, pack, {
+        heirloomItemId: command.heirloomItemId,
+        partingWords: command.partingWords,
+      });
+      break;
+
+    case 'VISIT_RETIRED_LEGEND':
+      nextSave = visitRetiredLegend(save, command.legendCharId, pack);
+      break;
+
+    case 'EXPLORE_LOCAL':
+      nextSave = exploreCurrentLocation(save, pack);
+      break;
+
+    case 'TRACK_QUEST':
+      nextSave = trackActiveQuest(save, command.questId);
+      break;
+  }
+
+  if (
+    nextSave.phase === 'adult' ||
+    nextSave.phase === 'passing_years' ||
+    nextSave.phase === 'aftermath'
+  ) {
+    nextSave = checkWishCompletion(nextSave);
   }
 
   return {

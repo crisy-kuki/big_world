@@ -1,10 +1,13 @@
+import { NARRATIVE_SCALE_OPTIONS } from '@/engine/constants';
 import type { AiContextSlice } from '@/types/ai';
 
 export function buildBaseSystemPrompt(slice: AiContextSlice): string {
   const superRule =
     slice.supernatural === 'none'
       ? '【严禁超自然】本世界为写实古代，严禁出现修仙、法术、御剑、天雷、妖魔、系统面板等任何超自然元素。'
-      : '请贴合当前世界的超自然程度设定。';
+      : slice.supernatural === 'low'
+        ? '【低魔/微超自然】本世界以写实为主，偶有志怪异闻与微末奇术，但不可肆意施法或破坏世俗常理。'
+        : '【高魔/超自然】本世界存在神怪异象与超凡之力，请贴合高魔世界观，但仍须遵守程序裁定。';
 
   const lines = [
     '你是单机文字跑团游戏《大世书》的叙事与设定助手。',
@@ -19,6 +22,9 @@ export function buildBaseSystemPrompt(slice: AiContextSlice): string {
   }
   if (slice.centralConflict) {
     lines.push(`【时代核心矛盾/暗线】${slice.centralConflict}（叙事、传闻与委托钩子应自然贴近此暗线）`);
+  }
+  if (slice.narrativeScale && NARRATIVE_SCALE_OPTIONS[slice.narrativeScale]) {
+    lines.push(`【叙事尺度】${NARRATIVE_SCALE_OPTIONS[slice.narrativeScale].promptRule}`);
   }
   if (slice.narrativeTaboos) {
     lines.push(`【玩家叙事偏好与禁区】${slice.narrativeTaboos}`);
@@ -40,7 +46,7 @@ export function formatSliceBrief(slice: AiContextSlice): string {
       : '（近旁暂无有名人物）';
 
   const questText = slice.activeQuest
-    ? `当前委托：${slice.activeQuest.title}（委托人:${slice.activeQuest.giverName}）\n当前阶段：${slice.activeQuest.stageTitle}（id:${slice.activeQuest.stageId}）— ${slice.activeQuest.stageDescription}\n合法下一阶段出口白名单：${slice.activeQuest.legalNextStageIds.join(', ')}`
+    ? `当前委托：${slice.activeQuest.title}（委托人:${slice.activeQuest.giverName}；概述:${slice.activeQuest.summary}）\n当前阶段：${slice.activeQuest.stageTitle}（id:${slice.activeQuest.stageId}）— ${slice.activeQuest.stageDescription}\n合法下一阶段出口白名单：${slice.activeQuest.legalNextStageIds.join(', ')}`
     : '当前无进行中委托。';
 
   const sections = [
@@ -70,9 +76,15 @@ export function formatSliceBrief(slice: AiContextSlice): string {
     sections.push(`关键人物档案：\n${keyLines}`);
   }
 
-  sections.push(`当前地点：${slice.location.name}（${slice.location.description}）`);
+  const statusNote =
+    slice.location.statusTags && slice.location.statusTags.length > 0
+      ? `；当前世态：${slice.location.statusTags.join('、')}`
+      : '';
+  sections.push(`当前地点：${slice.location.name}（${slice.location.description}${statusNote}）`);
+  const condText = slice.player.conditions.length > 0 ? `，伤病:${slice.player.conditions.join('、')}` : '';
+  const bgText = slice.player.backgroundSummary ? `，身世:${slice.player.backgroundSummary}` : '';
   sections.push(
-    `主角：${slice.player.name}，${slice.player.age}岁，${slice.player.socialClass}${slice.player.occupation}，健康${slice.player.hp}/${slice.player.maxHp}，银钱${slice.player.money}，名声${slice.player.reputation}，性格:${slice.player.traits.join('/')}，随身:${slice.player.inventoryNames.join('、') || '无'}${slice.player.wish ? `，心愿:${slice.player.wish}` : ''}`,
+    `主角：${slice.player.name}，${slice.player.age}岁，${slice.player.socialClass}${slice.player.occupation}，健康${slice.player.hp}/${slice.player.maxHp}${condText}，银钱${slice.player.money}，名声${slice.player.reputation}，性格:${slice.player.traits.join('/')}，随身:${slice.player.inventoryNames.join('、') || '无'}${slice.player.wish ? `，心愿:${slice.player.wish}` : ''}${bgText}`,
   );
   sections.push(`在场人物：\n${npcText}`);
 
@@ -87,6 +99,12 @@ export function formatSliceBrief(slice: AiContextSlice): string {
   }
 
   sections.push(questText);
+  if (slice.innerVoiceLine) {
+    sections.push(`主角内心低语（仅作语气与性格反差参考）：${slice.innerVoiceLine}`);
+  }
+  if (slice.oracleSeed) {
+    sections.push(`本幕市井风闻灵感双词（可自然融入环境暗流，勿生硬照搬）：${slice.oracleSeed}`);
+  }
   sections.push(`相关世界事实：\n${slice.relevantFacts.slice(0, 6).join('\n') || '无'}`);
   sections.push(`近期动态：\n${slice.recentEvents.join('\n') || '无'}`);
   sections.push(`更早摘要：${slice.earlierSummary}`);

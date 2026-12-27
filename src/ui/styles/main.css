@@ -1,8 +1,14 @@
-:root {
+:root,
+:root[data-theme='paper'] {
   --bg-page: #f4efe6;
   --bg-card: #fbf8f2;
   --bg-panel: #efe8da;
   --bg-accent: #e5dac7;
+  --bg-highlight: #f8efd9;
+  --bg-dialogue: #edf3f5;
+  --bg-warm-banner: #fdf9ef;
+  --bg-input: #fffdf9;
+  --bg-input-disabled: #ebe4d7;
   --ink-primary: #241f1a;
   --ink-secondary: #5a5045;
   --ink-muted: #847768;
@@ -12,10 +18,83 @@
   --jade: #28644d;
   --gold: #9a6b1e;
   --slate: #2f4f6b;
+  --btn-primary-bg: #241f1a;
+  --btn-primary-hover: #3a322a;
+  --btn-primary-text: #f9f5ee;
+  --btn-gold-bg: #f5ebd4;
+  --btn-gold-hover: #ebd9b3;
+  --btn-gold-text: #6b470c;
+  --btn-danger-bg: #8e2c26;
+  --btn-danger-text: #ffffff;
+  --btn-jade-bg: #28644d;
+  --btn-jade-text: #ffffff;
+  --badge-crit-ok-bg: #dff3e8;
+  --badge-ok-bg: #e6f0f7;
+  --badge-fail-bg: #f8ecd9;
+  --badge-fail-text: #7c5210;
+  --badge-crit-fail-bg: #f8e0de;
+  --error-bg: #fbe6e4;
+  --modal-backdrop: rgba(25, 20, 15, 0.55);
   --radius: 8px;
   --shadow: 0 2px 10px rgba(36, 31, 26, 0.08);
   --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
   --font-sans: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --reading-font-size: 0.94rem;
+  --reading-line-height: 1.68;
+}
+
+:root[data-theme='jade_night'] {
+  --bg-page: #131918;
+  --bg-card: #1b2321;
+  --bg-panel: #222c29;
+  --bg-accent: #2c3a35;
+  --bg-highlight: #2e281b;
+  --bg-dialogue: #1c2a32;
+  --bg-warm-banner: #262218;
+  --bg-input: #161d1b;
+  --bg-input-disabled: #202826;
+  --ink-primary: #eae5da;
+  --ink-secondary: #c2bbb0;
+  --ink-muted: #938e83;
+  --border: #33413c;
+  --border-strong: #4a5e57;
+  --crimson: #e3736b;
+  --jade: #57c296;
+  --gold: #e0b054;
+  --slate: #7cb3de;
+  --btn-primary-bg: #3b7d63;
+  --btn-primary-hover: #499476;
+  --btn-primary-text: #f7faf8;
+  --btn-gold-bg: #3a301c;
+  --btn-gold-hover: #4a3d24;
+  --btn-gold-text: #f3ce82;
+  --btn-danger-bg: #a93b34;
+  --btn-danger-text: #fff7f6;
+  --btn-jade-bg: #2d7a5c;
+  --btn-jade-text: #f5fbf8;
+  --badge-crit-ok-bg: #1c392d;
+  --badge-ok-bg: #1c2f3e;
+  --badge-fail-bg: #3a2e1a;
+  --badge-fail-text: #f0c574;
+  --badge-crit-fail-bg: #3f201e;
+  --error-bg: #3d1d1c;
+  --modal-backdrop: rgba(6, 10, 9, 0.72);
+  --shadow: 0 3px 14px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-font-size='small'] {
+  --reading-font-size: 0.85rem;
+  --reading-line-height: 1.58;
+}
+
+:root[data-font-size='medium'] {
+  --reading-font-size: 0.94rem;
+  --reading-line-height: 1.68;
+}
+
+:root[data-font-size='large'] {
+  --reading-font-size: 1.07rem;
+  --reading-line-height: 1.78;
 }
 
 * {
@@ -32,6 +111,7 @@ body,
   color: var(--ink-primary);
   font-family: var(--font-sans);
   line-height: 1.65;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
 h1,
@@ -48,9 +128,9 @@ button {
   border: 1px solid var(--border-strong);
   background: var(--bg-card);
   color: var(--ink-primary);
-  padding: 0.48rem 0.9rem;
+  padding: 0.44rem 0.82rem;
   border-radius: var(--radius);
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   transition: background 0.15s, border-color 0.15s, transform 0.05s;
 }
 
@@ -69,31 +149,44 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--ink-primary);
-  color: #f9f5ee;
-  border-color: var(--ink-primary);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: var(--btn-primary-bg);
 }
 
 button.primary:hover:not(:disabled) {
-  background: #3a322a;
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
 }
 
 button.danger {
-  background: var(--crimson);
-  color: #fff;
-  border-color: var(--crimson);
+  background: var(--btn-danger-bg);
+  color: var(--btn-danger-text);
+  border-color: var(--btn-danger-bg);
+}
+
+button.danger:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 
 button.jade {
-  background: var(--jade);
-  color: #fff;
-  border-color: var(--jade);
+  background: var(--btn-jade-bg);
+  color: var(--btn-jade-text);
+  border-color: var(--btn-jade-bg);
+}
+
+button.jade:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 
 button.gold {
-  background: #f5ebd4;
+  background: var(--btn-gold-bg);
   border-color: var(--gold);
-  color: #6b470c;
+  color: var(--btn-gold-text);
+}
+
+button.gold:hover:not(:disabled) {
+  background: var(--btn-gold-hover);
 }
 
 input,
@@ -102,14 +195,15 @@ select {
   font-family: inherit;
   font-size: 0.92rem;
   color: var(--ink-primary);
-  background: #fffdf9;
+  background: var(--bg-input);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 0.45rem 0.65rem;
 }
 
-input:disabled {
-  background: #ebe4d7;
+input:disabled,
+textarea:disabled {
+  background: var(--bg-input-disabled);
   color: var(--ink-muted);
   cursor: not-allowed;
 }
@@ -133,31 +227,31 @@ input:disabled {
 }
 
 .badge.crit_success {
-  background: #dff3e8;
+  background: var(--badge-crit-ok-bg);
   border-color: var(--jade);
   color: var(--jade);
 }
 
 .badge.success {
-  background: #e6f0f7;
+  background: var(--badge-ok-bg);
   border-color: var(--slate);
   color: var(--slate);
 }
 
 .badge.failure {
-  background: #f8ecd9;
+  background: var(--badge-fail-bg);
   border-color: var(--gold);
-  color: #7c5210;
+  color: var(--badge-fail-text);
 }
 
 .badge.crit_failure {
-  background: #f8e0de;
+  background: var(--badge-crit-fail-bg);
   border-color: var(--crimson);
   color: var(--crimson);
 }
 
 .error-banner {
-  background: #fbe6e4;
+  background: var(--error-bg);
   border: 1px solid var(--crimson);
   color: var(--crimson);
   padding: 0.6rem 0.9rem;

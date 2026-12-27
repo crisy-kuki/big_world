@@ -7,13 +7,23 @@ import { ROLL_TIER_LABELS } from '@/engine/constants';
 import { buildAiContextSlice } from '@/engine/contextBuilder';
 import { getDriftedLegendText } from '@/engine/deathAndLegacy';
 import { isAiReady } from './aiConfigStore';
+import { extractFirstJsonObject } from './aiGuard';
 import { chatCompletionStream, type ClientRequestOptions } from './openaiClient';
 import { buildBaseSystemPrompt, formatSliceBrief } from './prompts';
 import { DelimiterStreamParser, stripCodeFences } from './thinkFilter';
 
 const sceneMetaSchema = z.object({
-  heading: z.string().min(2).max(40).optional(),
-  actionLabels: z.record(z.string().min(2).max(32)).optional(),
+  heading: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .nullish()
+    .transform((v) => v ?? undefined),
+  actionLabels: z
+    .record(z.unknown())
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 export interface StreamSceneResult {
@@ -38,7 +48,7 @@ export async function streamSceneNarration(
     onNarrationDelta: (chunk: string) => void;
     onFallback?: (reason: string) => void;
   },
-  opts?: ClientRequestOptions,
+  opts?: ClientRequestOptions & { force?: boolean },
 ): Promise<StreamSceneResult> {
   const fallbackResult = (reason: string): StreamSceneResult => {
     callbacks.onFallback?.(reason);
@@ -52,7 +62,7 @@ export async function streamSceneNarration(
     };
   };
 
-  if (!isAiReady(config) || !config.autoSceneNarration) {
+  if (!isAiReady(config) || (!opts?.force && !config.autoSceneNarration)) {
     return fallbackResult('AI 场景润色未启用');
   }
 
@@ -113,15 +123,17 @@ export async function streamSceneNarration(
     if (parsed.hasMetaDelimiter && parsed.metaRaw) {
       try {
         const cleaned = stripCodeFences(parsed.metaRaw);
-        const start = cleaned.indexOf('{');
-        const end = cleaned.lastIndexOf('}');
-        const jsonObj = JSON.parse(start !== -1 && end > start ? cleaned.slice(start, end + 1) : cleaned);
+        const jsonObj = JSON.parse(extractFirstJsonObject(cleaned));
         const checked = sceneMetaSchema.safeParse(jsonObj);
         if (checked.success) {
           if (checked.data.heading) heading = checked.data.heading;
           if (checked.data.actionLabels) {
-            for (const [k, v] of Object.entries(checked.data.actionLabels)) {
-              if (legalActionIds.has(k)) validatedLabels[k] = v;
+            for (const [k, rawVal] of Object.entries(checked.data.actionLabels)) {
+              if (!legalActionIds.has(k) || typeof rawVal !== 'string') continue;
+              const trimmed = rawVal.trim();
+              if (trimmed.length >= 2 && trimmed.length <= 32) {
+                validatedLabels[k] = trimmed;
+              }
             }
           }
         } else {
@@ -142,22 +154,23 @@ export async function streamSceneNarration(
       metaFallback,
     };
   } catch (err) {
-    const partial = parser.finish();
     const reason = err instanceof Error ? err.message : String(err);
-    // If stream aborted cleanly after substantial prose (and not explicit user cancel), or if partial is too short:
     if (opts?.signal?.aborted) {
       return fallbackResult('已取消等待，保留模板');
     }
-    if (streamedChars >= 30 && partial.narration.length >= 30) {
-      callbacks.onFallback?.(`${reason}（已保留已生成正文，按钮沿用模板）`);
-      return {
-        heading: scene.heading,
-        narration: partial.narration,
-        actionLabels: {},
-        usedFallback: false,
-        metaFallback: true,
-        fallbackReason: reason,
-      };
+    if (streamedChars >= 30) {
+      const partial = parser.finish();
+      if (partial.narration.length >= 30) {
+        callbacks.onFallback?.(`${reason}（已保留已生成正文，按钮沿用模板）`);
+        return {
+          heading: scene.heading,
+          narration: partial.narration,
+          actionLabels: {},
+          usedFallback: false,
+          metaFallback: true,
+          fallbackReason: reason,
+        };
+      }
     }
     return fallbackResult(`${reason}（已退回模板）`);
   }
@@ -183,8 +196,10 @@ export async function streamPolishBiography(
         {
           role: 'user',
           content: [
-            `请依据以下真实生平事实，写一篇 130~220 字的史传体白话小传（不可捏造未提及的功业）：`,
+            `请依据以下真实生平事实，写一篇 130~220 字的史传体白话小传（不可捏造未提及的功业，可自然化用盖棺评语与判词）：`,
             `基本生平：${bio.summary}`,
+            ...(bio.epithet ? [`盖棺评语：「${bio.epithet}」`] : []),
+            ...(bio.eulogy ? [`判词底稿：${bio.eulogy}`] : []),
             `生平事迹：\n${bio.highlights.join('\n') || '平淡度日'}`,
             '只输出小传正文，不要标题。',
           ].join('\n'),
@@ -231,7 +246,7 @@ export async function streamPolishLegend(
             `以下是一条发生在 ${legend.year} 年的旧闻（距今已过 ${elapsed} 年）：`,
             `原始记载：${legend.originalText}`,
             elapsed >= 15
-              ? '请以茶棚说书人或老辈人口耳相传的口吻，在 70~130 字内改写出略有走样与感慨的坊间版本（仍须保持写实无超自然）。只输出正文。'
+              ? `请以茶棚说书人或老辈人口耳相传的口吻，在 70~130 字内改写出略有走样与感慨的坊间版本${slice.supernatural === 'none' ? '（仍须保持写实无超自然）' : ''}。只输出正文。`
               : '请以当地市井茶余饭后的口吻，在 60~110 字内生动转述此闻。只输出正文。',
           ].join('\n'),
         },

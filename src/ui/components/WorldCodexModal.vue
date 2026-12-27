@@ -1,8 +1,21 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { exportWorldBlueprintJson } from '@/engine/codexEngine';
-import { SOCIAL_CLASS_LABELS } from '@/engine/constants';
-import type { GroupCard, PersonalTraitCard } from '@/types/world';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { assistWorldBibleWithAi } from '@/ai/worldAndNpcAi';
+import {
+  buildWorldBlueprintFromSave,
+  countDiscoveredGroupsAt,
+  exportWorldBlueprintJson,
+} from '@/engine/codexEngine';
+import {
+  CODEX_LIMITS,
+  GROUP_CLOUT_META,
+  MAX_DISCOVERED_GROUPS_PER_LOCATION,
+  NARRATIVE_SCALE_OPTIONS,
+  SOCIAL_CLASS_LABELS,
+  TABOO_PRESET_TAGS,
+} from '@/engine/constants';
+import type { Character } from '@/types/character';
+import type { GroupCard, NarrativeScale, PersonalTraitCard } from '@/types/world';
 import { useGameStore } from '@/ui/store/useGameStore';
 
 const emit = defineEmits<{
@@ -10,12 +23,32 @@ const emit = defineEmits<{
 }>();
 
 const store = useGameStore();
+// An error left over from the main screen has nothing to do with the cards being edited here
+store.clearError();
 const save = computed(() => store.worldSave.value!);
 const pc = computed(() => store.activeCharacter.value);
+
+// Who to offer first when picking a trait card's owner: the player, then key NPCs, then everyone else
+function rankForTraitOwner(c: Character): number {
+  return c.isPlayerControlled ? 0 : c.isKeyNpc ? 1 : 2;
+}
 
 const tab = ref<'groups' | 'traits' | 'bible'>('groups');
 const traitFilter = ref<'all' | 'player' | 'local'>('all');
 const statusTip = ref('');
+const statusKind = ref<'ok' | 'error'>('ok');
+const limits = CODEX_LIMITS;
+const maxDiscoveredHere = MAX_DISCOVERED_GROUPS_PER_LOCATION;
+
+function setStatus(text: string, kind: 'ok' | 'error' = 'ok') {
+  statusTip.value = text;
+  statusKind.value = kind;
+}
+
+/** Drops a notice left over from an earlier attempt so it does not stack under the next one */
+function clearStatus() {
+  statusTip.value = '';
+}
 
 // Group card editing state
 const editingGroupId = ref<string | 'NEW' | null>(null);
@@ -33,18 +66,61 @@ const trtSummary = ref('');
 const trtGuide = ref('');
 
 // Story directives editing state
+const scaleKeys: NarrativeScale[] = ['restrained', 'earthy', 'grim'];
 const dirLongBg = ref(save.value.storyDirectives?.longBackground ?? '');
 const dirEthos = ref(save.value.storyDirectives?.collectiveEthos ?? '');
 const dirCommonTraits = ref((save.value.storyDirectives?.commonTraits ?? []).join('、'));
 const dirTone = ref(save.value.storyDirectives?.toneOverride ?? '');
 const dirConflict = ref(save.value.storyDirectives?.centralConflict ?? '');
+const dirScale = ref<NarrativeScale | ''>(save.value.storyDirectives?.narrativeScale ?? '');
 const dirTaboos = ref(save.value.storyDirectives?.narrativeTaboos ?? '');
+
+function hasDirTabooTag(tag: string): boolean {
+  return dirTaboos.value.includes(tag);
+}
+
+function toggleDirTabooTag(tag: string) {
+  const parts = dirTaboos.value
+    .split(/[；;。\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const idx = parts.indexOf(tag);
+  if (idx !== -1) parts.splice(idx, 1);
+  else parts.push(tag);
+  dirTaboos.value = parts.join('；').slice(0, limits.narrativeTaboos);
+}
+
+function syncDirectivesForm() {
+  dirLongBg.value = save.value.storyDirectives?.longBackground ?? '';
+  dirEthos.value = save.value.storyDirectives?.collectiveEthos ?? '';
+  dirCommonTraits.value = (save.value.storyDirectives?.commonTraits ?? []).join('、');
+  dirTone.value = save.value.storyDirectives?.toneOverride ?? '';
+  dirConflict.value = save.value.storyDirectives?.centralConflict ?? '';
+  dirScale.value = save.value.storyDirectives?.narrativeScale ?? '';
+  dirTaboos.value = save.value.storyDirectives?.narrativeTaboos ?? '';
+}
+
+watch(
+  () => [save.value.id, save.value.storyDirectives],
+  () => {
+    syncDirectivesForm();
+  },
+);
 
 const aliveCharacters = computed(() =>
   Object.values(save.value.characters)
     .filter((c) => c.status === 'alive')
-    .sort((a, b) => (a.isPlayerControlled ? -1 : b.isPlayerControlled ? 1 : a.isKeyNpc ? -1 : 0)),
+    .sort((a, b) => rankForTraitOwner(a) - rankForTraitOwner(b)),
 );
+
+const traitOwnerOptions = computed(() => {
+  const list = [...aliveCharacters.value];
+  if (trtCharId.value && !list.some((c) => c.id === trtCharId.value)) {
+    const deceasedOwner = save.value.characters[trtCharId.value];
+    if (deceasedOwner) list.push(deceasedOwner);
+  }
+  return list;
+});
 
 const keyNpcs = computed(() =>
   Object.values(save.value.characters).filter((c) => c.isKeyNpc),
@@ -55,6 +131,14 @@ function groupMembers(groupId: string) {
     (c) => c.status === 'alive' && (c.groupIds ?? []).includes(groupId),
   );
 }
+
+// Groups found in play at the player's current location. Offline templates hold one group per place;
+// with AI the same place yields more, up to the shared cap.
+const discoveryLimit = computed(() => (store.aiReady.value ? maxDiscoveredHere : 1));
+const discoveredHere = computed(() =>
+  pc.value ? countDiscoveredGroupsAt(save.value, pc.value.locationId) : 0,
+);
+const canDiscoverHere = computed(() => discoveredHere.value < discoveryLimit.value);
 
 const filteredTraits = computed(() => {
   const all = save.value.traitCards ?? [];
@@ -87,7 +171,150 @@ function splitTags(text: string): string[] {
     .filter(Boolean);
 }
 
+// Deleting is two-step: the first click only arms the button, a second click within a few seconds removes it
+const armedDeleteId = ref<string | null>(null);
+let disarmTimer: ReturnType<typeof setTimeout> | undefined;
+
+function clickDelete(cardId: string, remove: (id: string) => Promise<boolean>, doneTip: string) {
+  if (armedDeleteId.value !== cardId) {
+    armedDeleteId.value = cardId;
+    clearTimeout(disarmTimer);
+    disarmTimer = setTimeout(() => {
+      if (armedDeleteId.value === cardId) armedDeleteId.value = null;
+    }, 4000);
+    return;
+  }
+  clearTimeout(disarmTimer);
+  armedDeleteId.value = null;
+  void remove(cardId).then((ok) => {
+    if (ok) {
+      if (editingGroupId.value === cardId) editingGroupId.value = null;
+      if (editingTraitId.value === cardId) editingTraitId.value = null;
+      setStatus(doneTip);
+    }
+  });
+}
+
+onBeforeUnmount(() => {
+  clearTimeout(disarmTimer);
+  cancelBibleAssist(true);
+});
+
+const bibleAssisting = ref(false);
+const bibleUndoSnap = ref<{
+  longBackground: string;
+  collectiveEthos: string;
+  toneOverride: string;
+  centralConflict: string;
+} | null>(null);
+let bibleReqSeq = 0;
+let bibleAbortCtrl: AbortController | null = null;
+
+function cancelBibleAssist(silent = false) {
+  bibleReqSeq++;
+  if (bibleAbortCtrl) {
+    bibleAbortCtrl.abort();
+    bibleAbortCtrl = null;
+  }
+  if (bibleAssisting.value) {
+    bibleAssisting.value = false;
+    if (!silent) {
+      setStatus('已取消 AI 帮写世界书。');
+    }
+  }
+}
+
+watch(
+  () => store.aiReady.value,
+  (ready) => {
+    if (!ready) cancelBibleAssist(true);
+  },
+);
+
+async function handleAssistWorldBible() {
+  if (bibleAssisting.value) {
+    cancelBibleAssist();
+    return;
+  }
+  if (!store.aiReady.value) return;
+  clearStatus();
+  const mySeq = ++bibleReqSeq;
+  const ctrl = new AbortController();
+  bibleAbortCtrl = ctrl;
+  bibleAssisting.value = true;
+  setStatus('正在请 AI 结合当前世界局势帮写 / 润色世界书设定…');
+
+  try {
+    const recentFacts = [...save.value.facts]
+      .sort((a, b) => b.weight - a.weight || b.year - a.year)
+      .slice(0, 5)
+      .map((f) => `${f.year}年：${f.summary}`);
+    const groupNames = (save.value.groupCards ?? []).map((g) => g.name).join('、');
+    const res = await assistWorldBibleWithAi(
+      {
+        mode: 'full_bible',
+        pack: store.eraPack.value,
+        chaos: save.value.chaos,
+        supernatural: save.value.supernatural === 'low' ? 'low' : 'none',
+        existing: {
+          worldTitle: save.value.worldTitle,
+          premise: save.value.worldSummary,
+          longBackground: dirLongBg.value.trim() || undefined,
+          factions: groupNames || save.value.factions.join('、'),
+          customs: save.value.customs,
+          collectiveEthos: dirEthos.value.trim() || undefined,
+          centralConflict: dirConflict.value.trim() || undefined,
+          toneOverride: dirTone.value.trim() || undefined,
+          narrativeTaboos: dirTaboos.value.trim() || undefined,
+          recentFacts,
+        },
+      },
+      store.aiConfig.value,
+      { signal: ctrl.signal },
+    );
+
+    if (mySeq !== bibleReqSeq || ctrl.signal.aborted || res.cancelled) return;
+    if (res.usedFallback || !res.patch) {
+      setStatus(res.fallbackReason ?? 'AI 帮写世界书失败，请稍后重试。', 'error');
+      return;
+    }
+
+    bibleUndoSnap.value = {
+      longBackground: dirLongBg.value,
+      collectiveEthos: dirEthos.value,
+      toneOverride: dirTone.value,
+      centralConflict: dirConflict.value,
+    };
+    dirLongBg.value = res.patch.longBackground;
+    if (res.patch.collectiveEthos) dirEthos.value = res.patch.collectiveEthos;
+    if (res.patch.toneOverride) dirTone.value = res.patch.toneOverride;
+    if (res.patch.centralConflict) dirConflict.value = res.patch.centralConflict;
+    setStatus('已由 AI 帮写并回填世界书草稿，可自由修改后点击下方「保存世界背景与故事走向」生效。');
+  } catch (err) {
+    if (mySeq !== bibleReqSeq || ctrl.signal.aborted) return;
+    setStatus(err instanceof Error ? err.message : String(err), 'error');
+  } finally {
+    if (mySeq === bibleReqSeq) {
+      bibleAssisting.value = false;
+      if (bibleAbortCtrl === ctrl) {
+        bibleAbortCtrl = null;
+      }
+    }
+  }
+}
+
+function handleUndoBibleAssist() {
+  if (!bibleUndoSnap.value) return;
+  dirLongBg.value = bibleUndoSnap.value.longBackground;
+  dirEthos.value = bibleUndoSnap.value.collectiveEthos;
+  dirTone.value = bibleUndoSnap.value.toneOverride;
+  dirConflict.value = bibleUndoSnap.value.centralConflict;
+  bibleUndoSnap.value = null;
+  setStatus('已撤销本次 AI 帮写，恢复原有表单内容。');
+}
+
 function startNewGroup() {
+  armedDeleteId.value = null;
   editingGroupId.value = 'NEW';
   grpName.value = '';
   grpTraitsText.value = '';
@@ -97,6 +324,7 @@ function startNewGroup() {
 }
 
 function startEditGroup(card: GroupCard) {
+  armedDeleteId.value = null;
   editingGroupId.value = card.id;
   grpName.value = card.name;
   grpTraitsText.value = card.sharedTraits.join('、');
@@ -106,20 +334,27 @@ function startEditGroup(card: GroupCard) {
 }
 
 async function commitGroupEdit() {
-  if (!grpName.value.trim()) return;
-  await store.saveGroupCard({
+  clearStatus();
+  if (!grpName.value.trim()) {
+    setStatus('请先填写群体名称。', 'error');
+    return;
+  }
+  // An empty location / note is sent as null so the engine clears it instead of keeping the old value
+  const saved = await store.saveGroupCard({
     id: editingGroupId.value === 'NEW' ? undefined : editingGroupId.value ?? undefined,
     name: grpName.value.trim(),
-    locationId: grpLocationId.value || undefined,
+    locationId: grpLocationId.value || null,
     sharedTraits: splitTags(grpTraitsText.value),
     description: grpDesc.value.trim(),
-    attitudeNote: grpAttitude.value.trim() || undefined,
+    attitudeNote: grpAttitude.value.trim() || null,
   });
+  if (!saved) return; // the reason is shown in the error banner
   editingGroupId.value = null;
-  statusTip.value = '群体特征卡已保存，后续叙事与 AI 将立即遵循新设定。';
+  setStatus('群体特征卡已保存，后续叙事与 AI 将立即遵循新设定。');
 }
 
 function startNewTrait() {
+  armedDeleteId.value = null;
   editingTraitId.value = 'NEW';
   trtName.value = '';
   trtCharId.value = pc.value?.id ?? '';
@@ -128,6 +363,7 @@ function startNewTrait() {
 }
 
 function startEditTrait(card: PersonalTraitCard) {
+  armedDeleteId.value = null;
   editingTraitId.value = card.id;
   trtName.value = card.name;
   trtCharId.value = card.characterId ?? '';
@@ -136,50 +372,40 @@ function startEditTrait(card: PersonalTraitCard) {
 }
 
 async function commitTraitEdit() {
-  if (!trtName.value.trim()) return;
-  await store.saveTraitCard({
+  clearStatus();
+  if (!trtName.value.trim()) {
+    setStatus('请先填写特质名称。', 'error');
+    return;
+  }
+  const saved = await store.saveTraitCard({
     id: editingTraitId.value === 'NEW' ? undefined : editingTraitId.value ?? undefined,
     name: trtName.value.trim(),
-    characterId: trtCharId.value || undefined,
+    characterId: trtCharId.value || null,
     summary: trtSummary.value.trim(),
     behaviorGuide: trtGuide.value.trim(),
   });
+  if (!saved) return;
   editingTraitId.value = null;
-  statusTip.value = '个人特质卡已保存，角色档案与 AI 扮演上下文已同步。';
+  setStatus('个人特质卡已保存，角色档案与 AI 扮演上下文已同步。');
 }
 
 async function commitDirectives() {
-  await store.saveStoryDirectives({
-    longBackground: dirLongBg.value.trim(),
-    collectiveEthos: dirEthos.value.trim(),
+  clearStatus();
+  const saved = await store.saveStoryDirectives({
+    longBackground: dirLongBg.value.trim().slice(0, limits.longBackground),
+    collectiveEthos: dirEthos.value.trim().slice(0, limits.collectiveEthos),
     commonTraits: splitTags(dirCommonTraits.value),
-    toneOverride: dirTone.value.trim() || undefined,
-    centralConflict: dirConflict.value.trim() || undefined,
-    narrativeTaboos: dirTaboos.value.trim() || undefined,
+    toneOverride: dirTone.value.trim().slice(0, limits.toneOverride) || undefined,
+    centralConflict: dirConflict.value.trim().slice(0, limits.centralConflict) || undefined,
+    narrativeScale: dirScale.value || undefined,
+    narrativeTaboos: dirTaboos.value.trim().slice(0, limits.narrativeTaboos) || undefined,
   });
-  statusTip.value = '世界长背景与故事走向设定已更新，下一幕立即生效。';
+  if (!saved) return;
+  setStatus('世界长背景与故事走向设定已更新，下一幕立即生效。');
 }
 
 function handleExportBlueprint() {
-  const json = exportWorldBlueprintJson({
-    premise: save.value.customBackground?.premise ?? save.value.worldSummary,
-    dynastyName: save.value.customBackground?.dynastyName,
-    factions: save.value.factions.join('、'),
-    customs: save.value.customs,
-    longBackground: dirLongBg.value.trim() || undefined,
-    collectiveEthos: dirEthos.value.trim() || undefined,
-    initialGroups: (save.value.groupCards ?? []).map((g) => ({
-      name: g.name,
-      sharedTraits: g.sharedTraits,
-      description: g.description,
-      attitudeNote: g.attitudeNote,
-    })),
-    toneOverride: dirTone.value.trim() || undefined,
-    centralConflict: dirConflict.value.trim() || undefined,
-    narrativeTaboos: dirTaboos.value.trim() || undefined,
-    keyNpcs: save.value.customBackground?.keyNpcs,
-    rumors: save.value.customBackground?.rumors,
-  });
+  const json = exportWorldBlueprintJson(buildWorldBlueprintFromSave(save.value));
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -187,7 +413,7 @@ function handleExportBlueprint() {
   a.download = `dashishu-blueprint-${save.value.worldTitle.slice(0, 12)}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  statusTip.value = '已导出当前世界设定模板 JSON，开新局时可直接导入复用。';
+  setStatus('已导出当前世界设定模板 JSON，含群体、关键人物与通用特质卡，开新局时可直接导入复用。');
 }
 </script>
 
@@ -209,7 +435,14 @@ function handleExportBlueprint() {
         <button @click="emit('close')">关闭</button>
       </header>
 
-      <div v-if="statusTip" class="tip-banner">
+      <div v-if="store.errorMessage.value" class="error-banner">
+        {{ store.errorMessage.value }}
+      </div>
+      <div v-else-if="store.aiNotice.value" class="tip-banner" style="border-color: var(--gold); color: #6b470c; background: #f8efd9;">
+        <span>AI 提示：{{ store.aiNotice.value }}</span>
+        <button style="padding: 0.1rem 0.45rem; font-size: 0.78rem;" @click="store.clearAiNotice()">知道了</button>
+      </div>
+      <div v-if="statusTip" :class="statusKind === 'error' ? 'error-banner' : 'tip-banner'">
         <span>{{ statusTip }}</span>
         <button style="padding: 0.1rem 0.45rem; font-size: 0.78rem;" @click="statusTip = ''">好</button>
       </div>
@@ -219,10 +452,16 @@ function handleExportBlueprint() {
         <div class="toolbar">
           <p class="muted" style="margin: 0;">
             初抵新地或结交新势力时会收录群体特征卡；点击任意卡片可随时修改，改动会直接影响后续故事与 AI。
+            此地已收录 {{ discoveredHere }}/{{ discoveryLimit }} 个新群体。
           </p>
           <div style="display: flex; gap: 0.45rem; flex-shrink: 0;">
-            <button type="button" :disabled="store.codexBusy.value" @click="store.discoverNewGroupHere()">
-              {{ store.codexBusy.value ? '探访中…' : '探访当地新群体' }}
+            <button
+              type="button"
+              :disabled="store.codexBusy.value || !canDiscoverHere"
+              :title="canDiscoverHere ? '' : '此地可探访的新群体已全部收录，换个地方再试试'"
+              @click="store.discoverNewGroupHere()"
+            >
+              {{ store.codexBusy.value ? '探访中…' : canDiscoverHere ? '探访当地新群体' : '此地已探访完毕' }}
             </button>
             <button type="button" class="primary" @click="startNewGroup">+ 新建群体卡</button>
           </div>
@@ -235,7 +474,7 @@ function handleExportBlueprint() {
           <div class="grid-2">
             <div class="field">
               <label>群体 / 势力名称</label>
-              <input v-model="grpName" placeholder="例：黑水盐帮、南山猎户" />
+              <input v-model="grpName" :maxlength="limits.groupName" placeholder="例：黑水盐帮、南山猎户" />
             </div>
             <div class="field">
               <label>主要活跃地点</label>
@@ -248,16 +487,28 @@ function handleExportBlueprint() {
             </div>
           </div>
           <div class="field">
-            <label>群体共同特征（顿号或逗号分隔）</label>
+            <label>群体共同特征（顿号或逗号分隔，每条最多 {{ limits.groupTraitLength }} 字，最多 {{ limits.groupTraitCount }} 条）</label>
             <input v-model="grpTraitsText" placeholder="例：抱团排外、重义轻财、忌讳官差" />
           </div>
           <div class="field">
             <label>群体描述（习俗、内部规矩、行事风格）</label>
-            <textarea v-model="grpDesc" rows="3" placeholder="描写这个群体的来历、规矩与共同习性…"></textarea>
+            <textarea
+              v-model="grpDesc"
+              rows="4"
+              :maxlength="limits.groupDescription"
+              placeholder="描写这个群体的来历、规矩与共同习性…"
+            ></textarea>
+            <div class="muted counter" :class="{ 'over-limit': grpDesc.length > limits.groupDescription }">
+              {{ grpDesc.length }}/{{ limits.groupDescription }} 字
+            </div>
           </div>
           <div class="field">
             <label>对外态度 / 交往备注</label>
-            <input v-model="grpAttitude" placeholder="例：出手阔绰可套近乎，提及税银便立刻翻脸" />
+            <input
+              v-model="grpAttitude"
+              :maxlength="limits.groupAttitudeNote"
+              placeholder="例：出手阔绰可套近乎，提及税银便立刻翻脸"
+            />
           </div>
           <div class="editor-actions">
             <button type="button" class="primary" @click="commitGroupEdit">保存卡片</button>
@@ -273,13 +524,28 @@ function handleExportBlueprint() {
             <div class="codex-card-head">
               <div>
                 <strong class="serif">{{ g.name }}</strong>
-                <span v-if="g.locationName" class="badge" style="margin-left: 0.35rem;">{{ g.locationName }}</span>
+                <span
+                  class="badge"
+                  :class="GROUP_CLOUT_META[g.clout ?? 'steady'].badgeClass"
+                  :title="GROUP_CLOUT_META[g.clout ?? 'steady'].desc"
+                  style="margin-left: 0.35rem;"
+                >
+                  声势·{{ GROUP_CLOUT_META[g.clout ?? 'steady'].label }}
+                </span>
+                <span v-if="g.locationName" class="badge" style="margin-left: 0.3rem;">{{ g.locationName }}</span>
                 <span class="badge" style="margin-left: 0.3rem;">{{ sourceLabel(g.source) }}</span>
                 <span v-if="g.userEdited" class="badge crit_success" style="margin-left: 0.3rem;">已自定义</span>
               </div>
               <div class="card-ops">
                 <button type="button" @click="startEditGroup(g)">修改</button>
-                <button type="button" class="danger" @click="store.removeGroupCard(g.id)">删</button>
+                <button
+                  type="button"
+                  :class="armedDeleteId === g.id ? '' : 'danger'"
+                  :title="armedDeleteId === g.id ? '再点一次确认删除，成员会一并脱离该群体' : '删除'"
+                  @click="clickDelete(g.id, store.removeGroupCard, '已移除该群体特征卡。')"
+                >
+                  {{ armedDeleteId === g.id ? '确认删除？' : '删' }}
+                </button>
               </div>
             </div>
             <div class="tag-row">
@@ -322,25 +588,33 @@ function handleExportBlueprint() {
           <div class="grid-2">
             <div class="field">
               <label>特质名称</label>
-              <input v-model="trtName" placeholder="例：嗜酒藏锋、护短死板" />
+              <input v-model="trtName" :maxlength="limits.traitName" placeholder="例：嗜酒藏锋、护短死板" />
             </div>
             <div class="field">
-              <label>归属人物（留空则为通用特质）</label>
+              <label>归属人物（选「全世通用」则为通用特质定义）</label>
               <select v-model="trtCharId">
                 <option value="">全世通用特质词条</option>
-                <option v-for="c in aliveCharacters" :key="c.id" :value="c.id">
-                  {{ c.name }}{{ c.isPlayerControlled ? '（主角）' : c.isKeyNpc ? '（关键人物）' : `（${c.occupation}）` }}
+                <option v-for="c in traitOwnerOptions" :key="c.id" :value="c.id">
+                  {{ c.name }}{{ c.status === 'dead' ? '（已故）' : c.isPlayerControlled ? '（主角）' : c.isKeyNpc ? '（关键人物）' : `（${c.occupation}）` }}
                 </option>
               </select>
             </div>
           </div>
           <div class="field">
             <label>一句概括</label>
-            <input v-model="trtSummary" placeholder="例：外粗内细，酒后反而最警觉" />
+            <input v-model="trtSummary" :maxlength="limits.traitSummary" placeholder="例：外粗内细，酒后反而最警觉" />
           </div>
           <div class="field">
             <label>言行表现与底线指南</label>
-            <textarea v-model="trtGuide" rows="3" placeholder="描写该特质在对话、抉择与危急关头的具体表现…"></textarea>
+            <textarea
+              v-model="trtGuide"
+              rows="3"
+              :maxlength="limits.traitGuide"
+              placeholder="描写该特质在对话、抉择与危急关头的具体表现…"
+            ></textarea>
+            <div class="muted counter" :class="{ 'over-limit': trtGuide.length > limits.traitGuide }">
+              {{ trtGuide.length }}/{{ limits.traitGuide }} 字
+            </div>
           </div>
           <div class="editor-actions">
             <button type="button" class="primary" @click="commitTraitEdit">保存特质卡</button>
@@ -362,7 +636,14 @@ function handleExportBlueprint() {
               </div>
               <div class="card-ops">
                 <button type="button" @click="startEditTrait(t)">修改</button>
-                <button type="button" class="danger" @click="store.removeTraitCard(t.id)">删</button>
+                <button
+                  type="button"
+                  :class="armedDeleteId === t.id ? '' : 'danger'"
+                  :title="armedDeleteId === t.id ? '再点一次确认删除' : '删除'"
+                  @click="clickDelete(t.id, store.removeTraitCard, '已移除该个人特质卡。')"
+                >
+                  {{ armedDeleteId === t.id ? '确认删除？' : '删' }}
+                </button>
               </div>
             </div>
             <p style="margin: 0.35rem 0 0.2rem; font-weight: 600; font-size: 0.9rem;">{{ t.summary }}</p>
@@ -377,21 +658,74 @@ function handleExportBlueprint() {
           <p class="muted" style="margin: 0;">
             以下设定随时可修改，保存后立刻作用于下一幕 AI 叙述、委托润色与自由行动判定。
           </p>
-          <button type="button" @click="handleExportBlueprint">导出设定模板 JSON</button>
+          <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+            <button
+              type="button"
+              :class="bibleAssisting ? 'danger' : 'gold'"
+              :disabled="!bibleAssisting && !store.aiReady.value"
+              :title="store.aiReady.value ? '让 AI 结合当前世道与已填内容，帮写或润色长背景、大风气、文风与核心矛盾' : '请先在顶栏 AI 设置中开启 AI'"
+              @click="handleAssistWorldBible"
+            >
+              {{ bibleAssisting ? 'AI 帮写中…（取消）' : '✨ AI 帮写 / 润色世界书' }}
+            </button>
+            <button
+              v-if="bibleUndoSnap"
+              type="button"
+              @click="handleUndoBibleAssist"
+            >
+              撤销 AI 帮写
+            </button>
+            <button type="button" @click="handleExportBlueprint">导出设定模板 JSON</button>
+          </div>
         </div>
 
         <div class="field">
           <label>社会长背景设定（朝廷格局、阶层结构、经济与历史渊源）</label>
-          <textarea v-model="dirLongBg" rows="4" placeholder="写下更详尽的社会背景设定，支持多段描述…"></textarea>
+          <textarea
+            v-model="dirLongBg"
+            rows="6"
+            :maxlength="limits.longBackground"
+            placeholder="写下更详尽的社会背景设定，支持多段描述…"
+          ></textarea>
+          <div class="muted counter" :class="{ 'over-limit': dirLongBg.length > limits.longBackground }">
+            {{ dirLongBg.length }}/{{ limits.longBackground }} 字，送给 AI 时最多取前 {{ limits.longBackground }} 字
+          </div>
+        </div>
+        <div class="field">
+          <label>叙事尺度（控制 AI 叙述的克制 / 写实 / 冷峻尺度）</label>
+          <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+            <button
+              v-for="sk in scaleKeys"
+              :key="sk"
+              type="button"
+              :class="{ primary: dirScale === sk }"
+              :title="NARRATIVE_SCALE_OPTIONS[sk].description"
+              @click="dirScale = dirScale === sk ? '' : sk"
+            >
+              {{ NARRATIVE_SCALE_OPTIONS[sk].label }}
+            </button>
+          </div>
+          <div v-if="dirScale" class="muted" style="font-size: 0.8rem;">
+            {{ NARRATIVE_SCALE_OPTIONS[dirScale].description }}
+          </div>
         </div>
         <div class="grid-2">
           <div class="field">
-            <label>时代社会大风气（宏观背景）</label>
-            <textarea v-model="dirEthos" rows="2" placeholder="例：北境连年兵荒，官民互不信任，各派系皆划地自保"></textarea>
+            <label>时代社会大风气（{{ dirEthos.length }}/{{ limits.collectiveEthos }} 字）</label>
+            <textarea
+              v-model="dirEthos"
+              rows="2"
+              :maxlength="limits.collectiveEthos"
+              placeholder="例：北境连年兵荒，官民互不信任，各派系皆划地自保"
+            ></textarea>
           </div>
           <div class="field">
-            <label>叙事文风基调覆盖（留空用默认古风）</label>
-            <input v-model="dirTone" placeholder="例：史记列传冷峻写实 / 市井世情讽刺 / 江湖孤侠气" />
+            <label>叙事文风基调覆盖（{{ dirTone.length }}/{{ limits.toneOverride }} 字）</label>
+            <input
+              v-model="dirTone"
+              :maxlength="limits.toneOverride"
+              placeholder="例：史记列传冷峻写实 / 市井世情讽刺 / 江湖孤侠气"
+            />
             <div class="muted" style="margin-top: 0.45rem; font-size: 0.82rem;">
               不同人物群体的性格与特质请前往
               <button type="button" style="padding: 0.1rem 0.45rem; font-size: 0.78rem;" @click="tab = 'groups'">
@@ -403,12 +737,34 @@ function handleExportBlueprint() {
         </div>
         <div class="grid-2">
           <div class="field">
-            <label>核心矛盾 / 时代暗线</label>
-            <textarea v-model="dirConflict" rows="2" placeholder="例：北境盐税翻倍，州府与河帮暗中争夺私盐密账，战火一触即发"></textarea>
+            <label>核心矛盾 / 时代暗线（{{ dirConflict.length }}/{{ limits.centralConflict }} 字）</label>
+            <textarea
+              v-model="dirConflict"
+              rows="3"
+              :maxlength="limits.centralConflict"
+              placeholder="例：北境盐税翻倍，州府与河帮暗中争夺私盐密账，战火一触即发"
+            ></textarea>
           </div>
           <div class="field">
-            <label>叙事偏好与禁区</label>
-            <textarea v-model="dirTaboos" rows="2" placeholder="例：少写无脑死斗，多写利益权衡与两难人情；切忌轻易大团圆和解"></textarea>
+            <label>叙事偏好与避雷禁区（{{ dirTaboos.length }}/{{ limits.narrativeTaboos }} 字）</label>
+            <div class="taboo-presets">
+              <button
+                v-for="tag in TABOO_PRESET_TAGS"
+                :key="tag"
+                type="button"
+                class="preset-pill"
+                :class="{ active: hasDirTabooTag(tag) }"
+                @click="toggleDirTabooTag(tag)"
+              >
+                {{ hasDirTabooTag(tag) ? '✓ ' : '+ ' }}{{ tag }}
+              </button>
+            </div>
+            <textarea
+              v-model="dirTaboos"
+              rows="2"
+              :maxlength="limits.narrativeTaboos"
+              placeholder="点击快捷避雷标签或自填，例：少写无脑死斗，多写利益权衡与两难人情"
+            ></textarea>
           </div>
         </div>
 
@@ -437,7 +793,7 @@ function handleExportBlueprint() {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(25, 20, 15, 0.55);
+  background: var(--modal-backdrop);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -566,5 +922,27 @@ function handleExportBlueprint() {
   margin: 0.25rem 0 0;
   font-size: 0.88rem;
   line-height: 1.5;
+}
+.counter {
+  font-size: 0.78rem;
+}
+.over-limit {
+  color: var(--crimson);
+  font-weight: 600;
+}
+.taboo-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.preset-pill {
+  padding: 0.12rem 0.45rem;
+  font-size: 0.76rem;
+  border-radius: 999px;
+}
+.preset-pill.active {
+  border-color: var(--ink-primary);
+  background: var(--bg-accent);
+  font-weight: 600;
 }
 </style>

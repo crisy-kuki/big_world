@@ -569,8 +569,8 @@
             "skill": "trade",
             "difficulty": "easy",
             "outcomes": {
-              "crit_success": { "text": "你拿足 140 钱封口银两又巧妙脱身，无人知晓其中交易。", "nextStageId": "COMPLETE", "moneyDelta": 140, "reputationDelta": -8, "days": 1, "addFact": "陈年疑案不了了之，坊间疑云重重。" },
-              "success": { "text": "收了 90 钱掩口费草草结案，名声暗损。", "nextStageId": "COMPLETE", "moneyDelta": 90, "reputationDelta": -12, "days": 1, "addFact": "旧案草草收场，苦主含恨而归。" },
+              "crit_success": { "text": "你拿足 140 钱封口银两又巧妙脱身，无人知晓其中交易。", "nextStageId": "COMPLETE", "moneyDelta": 140, "reputationDelta": -8, "days": 1, "suppressBaseRewards": true, "addFact": "陈年疑案不了了之，坊间疑云重重。" },
+              "success": { "text": "收了 90 钱掩口费草草结案，名声暗损。", "nextStageId": "COMPLETE", "moneyDelta": 90, "reputationDelta": -12, "days": 1, "suppressBaseRewards": true, "addFact": "旧案草草收场，苦主含恨而归。" },
               "failure": { "text": "交易风声走漏，委托人怒斥你背信弃义，两头不讨好。", "nextStageId": "FAIL", "moneyDelta": 40, "reputationDelta": -18, "days": 1 },
               "crit_failure": { "text": "真凶竟设局灭口，不仅银两未得还挨了冷箭！", "nextStageId": "FAIL", "hpDelta": -6, "reputationDelta": -15, "days": 1 }
             }
@@ -1183,8 +1183,8 @@
             "skill": "trade",
             "difficulty": "easy",
             "outcomes": {
-              "crit_success": { "text": "你既拿回旧契向苦主交差，又独吞 150 钱巨款，仇人连夜逃亡。", "nextStageId": "COMPLETE", "moneyDelta": 150, "reputationDelta": -8, "days": 1, "addFact": "恶霸散财买命仓皇遁走，旧契重归苦主。" },
-              "success": { "text": "收下 100 钱买命银与旧契了结此事，只是坊间颇多非议。", "nextStageId": "COMPLETE", "moneyDelta": 100, "reputationDelta": -12, "days": 1 },
+              "crit_success": { "text": "你既拿回旧契向苦主交差，又独吞 150 钱巨款，仇人连夜逃亡。", "nextStageId": "COMPLETE", "moneyDelta": 150, "reputationDelta": -8, "days": 1, "suppressBaseReputation": true, "addFact": "恶霸散财买命仓皇遁走，旧契重归苦主。" },
+              "success": { "text": "收下 100 钱买命银与旧契了结此事，只是坊间颇多非议。", "nextStageId": "COMPLETE", "moneyDelta": 100, "reputationDelta": -12, "days": 1, "suppressBaseReputation": true },
               "failure": { "text": "苦主得知你放走仇人怒不可遏，拒付尾款并斥你见利忘义。", "nextStageId": "FAIL", "moneyDelta": 50, "reputationDelta": -18, "days": 1 },
               "crit_failure": { "text": "取银箱时遭对方藏在箱底的毒蒺藜暗算，仇人趁机夺门而逃！", "nextStageId": "FAIL", "hpDelta": -6, "reputationDelta": -14, "days": 1 }
             }

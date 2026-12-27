@@ -6,6 +6,7 @@ import {
   commitQuestRoll,
   convertQuestsOnDeath,
   generateQuestOffers,
+  getRequiredLocationForQuestStage,
   startQuestOption,
 } from '@/engine/questEngine';
 import { createWorld } from '@/engine/worldGen';
@@ -43,6 +44,14 @@ describe('Quest engine & mid-quest death legacy conversion (Task 8, Review Focus
       }
       const curQuest = save.activeQuests[0];
       const stage = pack.questArchetypes[0].stages.find((s) => s.id === curQuest.currentStageId)!;
+      const reqLoc = getRequiredLocationForQuestStage(curQuest, pack);
+      if (reqLoc && save.characters[save.activeCharacterId].locationId !== reqLoc) {
+        const pc = save.characters[save.activeCharacterId];
+        save = {
+          ...save,
+          characters: { ...save.characters, [pc.id]: { ...pc, locationId: reqLoc } },
+        };
+      }
       save = startQuestOption(save, curQuest.id, stage.options[0].id, pack);
       expect(save.pendingRoll?.purpose).toBe('quest');
       const res = commitQuestRoll(save, save.pendingRoll!.rollId, 'accept', pack);

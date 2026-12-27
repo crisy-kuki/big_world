@@ -12,6 +12,8 @@ export interface PresetBackground {
   customs: string;
   rumors: string[];
   defaultChaos: ChaosLevel;
+  /** Opening-setup factions mapped to the occupations their members are drawn from, by faction name */
+  factionMembers?: Record<string, string[]>;
 }
 
 export interface WorldCreationConfig {
@@ -19,6 +21,14 @@ export interface WorldCreationConfig {
   eraId: string;
   presetId: string;
   chaos: ChaosLevel;
+  supernatural?: 'none' | 'low' | 'high';
+  ironman?: boolean;
+  /** Optional desired number of locations on the world map (default 9; no upper cap). */
+  locationCount?: number;
+  /** Optional starting location picked from the map preview. */
+  startLocationId?: string;
+  /** Optional flag to start directly as a 16-year-old adult ready to explore the map. */
+  startAsAdult?: boolean;
   customBackground?: CustomWorldInput;
 }
 
@@ -60,6 +70,8 @@ export interface QuestStageOutcome {
   addFact?: string;
   triggerCombat?: { enemyName: string; enemyHp: number; enemyAttack: number; enemyDefense: number };
   grantSkillExp?: SkillKey;
+  suppressBaseRewards?: boolean;
+  suppressBaseReputation?: boolean;
 }
 
 export interface QuestStageOption {

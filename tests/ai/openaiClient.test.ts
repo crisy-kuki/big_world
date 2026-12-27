@@ -74,7 +74,7 @@ describe('openaiClient SSE filtering, idle timeout, and errors (Task P2-2, Revie
     return toActiveAiConfig(s);
   }
 
-  it('ignores delta.reasoning_content, filters split <think>, and passes think:false for local Qwen', async () => {
+  it('ignores delta.reasoning_content, filters split <think>, and asks Ollama not to think for local Qwen', async () => {
     let capturedBody: Record<string, unknown> = {};
     const mockFetch: typeof fetch = async (_input, init) => {
       capturedBody = JSON.parse(String(init?.body ?? '{}'));
@@ -95,8 +95,34 @@ describe('openaiClient SSE filtering, idle timeout, and errors (Task P2-2, Revie
     );
 
     expect(capturedBody.think).toBe(false);
+    expect(capturedBody.reasoning_effort).toBe('none');
     expect(text).toBe('夜风吹过城门。');
     expect(seen.join('')).toBe('夜风吹过城门。');
+  });
+
+  it('sends the no-think hints only to Ollama endpoints, never to a plain OpenAI-compatible server', async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const recordingFetch: typeof fetch = async (_url, init) => {
+      seenBodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const settings = createDefaultAiSettings();
+    settings.enabled = true;
+    settings.activePreset = 'custom';
+    settings.profiles.custom.baseUrl = 'https://api.example.com/v1';
+    settings.profiles.custom.model = 'some-model';
+    settings.profiles.custom.disableThinking = true;
+    await chatCompletionJson(toActiveAiConfig(settings), [{ role: 'user', content: 'hi' }], {
+      fetchImpl: recordingFetch,
+    });
+
+    // A strict server would reject reasoning_effort "none" (it only knows low/medium/high).
+    expect(seenBodies[0]).not.toHaveProperty('think');
+    expect(seenBodies[0]).not.toHaveProperty('reasoning_effort');
   });
 
   it('uses idle timeout (survives slow steady streaming longer than single idle window, aborts on silence)', async () => {
@@ -161,7 +187,7 @@ describe('openaiClient SSE filtering, idle timeout, and errors (Task P2-2, Revie
     expect(JSON.parse(cleaned)).toEqual({ a: 1 });
   });
 
-  it('auto-retries once without think and response_format on HTTP 400 in both JSON and stream modes', async () => {
+  it('auto-retries once without think, reasoning_effort and response_format on HTTP 400 in both JSON and stream modes', async () => {
     const seenJsonBodies: Array<Record<string, unknown>> = [];
     const jsonCompatFetch: typeof fetch = async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
@@ -180,10 +206,30 @@ describe('openaiClient SSE filtering, idle timeout, and errors (Task P2-2, Revie
     });
     expect(seenJsonBodies).toHaveLength(2);
     expect(seenJsonBodies[0].think).toBe(false);
+    expect(seenJsonBodies[0].reasoning_effort).toBe('none');
     expect(seenJsonBodies[0].response_format).toEqual({ type: 'json_object' });
     expect(seenJsonBodies[1].think).toBeUndefined();
+    expect(seenJsonBodies[1].reasoning_effort).toBeUndefined();
     expect(seenJsonBodies[1].response_format).toBeUndefined();
     expect(JSON.parse(jsonOut)).toEqual({ ok: true });
+
+    // A server that chokes on reasoning_effort alone also gets the stripped retry.
+    const pickyBodies: Array<Record<string, unknown>> = [];
+    const pickyFetch: typeof fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      pickyBodies.push(body);
+      if ('reasoning_effort' in body) return new Response('unsupported reasoning_effort', { status: 400 });
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    const pickyOut = await chatCompletionJson(localConfig(), [{ role: 'user', content: 'hi' }], {
+      fetchImpl: pickyFetch,
+    });
+    expect(pickyBodies).toHaveLength(2);
+    expect(pickyBodies[1]).not.toHaveProperty('reasoning_effort');
+    expect(JSON.parse(pickyOut)).toEqual({ ok: true });
 
     const seenStreamBodies: Array<Record<string, unknown>> = [];
     const streamCompatFetch: typeof fetch = async (_url, init) => {

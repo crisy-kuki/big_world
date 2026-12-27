@@ -1,7 +1,8 @@
 import type { AttributeKey, SkillKey } from './character';
-import type { DifficultyTier, RollTier } from './world';
+import type { DifficultyTier, NarrativeScale, RollTier } from './world';
 
 export type AiPresetId = 'deepseek' | 'local_qwen' | 'custom';
+export type AiInvolvementMode = 'full' | 'fast' | 'offline';
 
 export interface AiPresetProfile {
   baseUrl: string;
@@ -15,8 +16,11 @@ export interface AiPresetProfile {
 export interface AiStoredSettings {
   enabled: boolean;
   activePreset: AiPresetId;
+  /** The launcher (`启动大世书.bat`) switches to the installed local model on start until the player saves a setup of their own. */
+  launcherLocalAi: boolean;
   streamEnabled: boolean;
   autoSceneNarration: boolean;
+  involvementMode?: AiInvolvementMode;
   temperature: number;
   profiles: Record<AiPresetId, AiPresetProfile>;
 }
@@ -30,6 +34,7 @@ export interface AiConfig {
   useProxy: boolean;
   streamEnabled: boolean;
   autoSceneNarration: boolean;
+  involvementMode?: AiInvolvementMode;
   disableThinking: boolean;
   idleTimeoutMs: number;
   temperature: number;
@@ -80,6 +85,7 @@ export interface AiContextSlice {
   collectiveEthos?: string;
   toneOverride?: string;
   centralConflict?: string;
+  narrativeScale?: NarrativeScale;
   narrativeTaboos?: string;
   factions: string[];
   customs: string;
@@ -114,6 +120,7 @@ export interface AiContextSlice {
     name: string;
     kind: string;
     description: string;
+    statusTags?: string[];
   };
   presentNpcs: Array<{
     id: string;
@@ -154,4 +161,6 @@ export interface AiContextSlice {
   relevantFacts: string[];
   recentEvents: string[];
   earlierSummary: string;
+  innerVoiceLine?: string;
+  oracleSeed?: string;
 }

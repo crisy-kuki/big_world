@@ -153,9 +153,9 @@ describe('d20 tiers, baselines & contested checks', () => {
     expect(computeMaxHp(0, [{ maxHpPenalty: 2 }])).toBe(10);
     expect(computeMaxHp(-2, [{ maxHpPenalty: 10 }])).toBe(BASELINE.minMaxHp);
 
-    expect(computeNearDeathDc(-2, 0)).toBe(13);
-    expect(computeNearDeathDc(-2, 2)).toBe(17);
-    expect(computeNearDeathDc(-6, 1)).toBe(18); // 13 + 2 + 3
+    expect(computeNearDeathDc(-2, 0)).toBe(BASELINE.nearDeathBaseDc);
+    expect(computeNearDeathDc(-2, 2)).toBe(BASELINE.nearDeathBaseDc + 4);
+    expect(computeNearDeathDc(-6, 1)).toBe(BASELINE.nearDeathBaseDc + 2 + 3);
 
     expect(computeLongevityDc(49)).toBe(0);
     expect(computeLongevityDc(50)).toBe(8);

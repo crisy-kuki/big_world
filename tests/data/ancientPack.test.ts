@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadAncientEraPack } from '@/data/ancient';
 import { dispatchGameCommand } from '@/engine/gameController';
 import { chooseInfancyDomain, commitInfancyRoll, spawnNewborn } from '@/engine/infancy';
-import { acceptQuest, generateQuestOffers } from '@/engine/questEngine';
+import { acceptQuest, generateQuestOffers, getRequiredLocationForQuestStage } from '@/engine/questEngine';
 import { createWorld } from '@/engine/worldGen';
 import type { RollTier, WorldDomain } from '@/types/world';
 
@@ -137,10 +137,20 @@ describe('Ancient Era Pack Full Phase-1 Content Validation (Task 14 + Task 15)',
           save = dispatchGameCommand(save, { type: 'COMBAT_ACTION', stance: 'flee' }, pack).save;
           continue;
         }
-        const curStage = arch.stages.find((s) => s.id === save.activeQuests[0].currentStageId)!;
+        const curQuest = save.activeQuests[0];
+        const requiredLocId = getRequiredLocationForQuestStage(curQuest, pack);
+        if (requiredLocId && save.characters[save.activeCharacterId].locationId !== requiredLocId) {
+          save = dispatchGameCommand(
+            save,
+            { type: 'TRAVEL', destLocationId: requiredLocId, multiHop: true },
+            pack,
+          ).save;
+          continue;
+        }
+        const curStage = arch.stages.find((s) => s.id === curQuest.currentStageId)!;
         save = dispatchGameCommand(
           save,
-          { type: 'QUEST_OPTION', questId: save.activeQuests[0].id, optionId: curStage.options[0].id },
+          { type: 'QUEST_OPTION', questId: curQuest.id, optionId: curStage.options[0].id },
           pack,
         ).save;
       }

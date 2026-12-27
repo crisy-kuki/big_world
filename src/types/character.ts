@@ -27,8 +27,10 @@ export type RelationshipType =
   | 'child'
   | 'sibling'
   | 'spouse'
+  | 'sworn'
   | 'friend'
   | 'mentor'
+  | 'apprentice'
   | 'rival'
   | 'creditor'
   | 'benefactor'
@@ -133,4 +135,9 @@ export interface Character {
   isKeyNpc?: boolean;
   groupIds?: string[];
   generation?: number;
+  retired?: boolean;
+  retiredYear?: number;
+  retiredLocationId?: string;
+  retiredPartingWords?: string;
+  retiredHeirloomName?: string;
 }

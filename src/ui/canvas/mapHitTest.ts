@@ -66,8 +66,8 @@ export function layoutLocalNpcTokens(
       name: npc.name,
       occupation: npc.occupation,
       x: 56 + col * 62,
-      y: 206 + row * 36,
-      radius: 14,
+      y: 196 + row * 46,
+      radius: 12,
     };
   });
 }
@@ -87,11 +87,12 @@ export function hitTestLocalMap(
     }
   }
 
-  // Priority 2: Present NPCs
+  // Priority 2: Present NPCs (include retired legend golden outer ring)
   for (const npc of npcs) {
     const dx = point.x - npc.x;
     const dy = point.y - npc.y;
-    if (dx * dx + dy * dy <= npc.radius * npc.radius) {
+    const hitRadius = npc.radius + 3;
+    if (dx * dx + dy * dy <= hitRadius * hitRadius) {
       return { kind: 'npc', npc };
     }
   }

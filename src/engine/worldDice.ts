@@ -9,6 +9,7 @@ import {
 } from './constants';
 import { evaluateD20Tier } from './dice';
 import { allocateId, appendEventLog, appendNarrative } from './eventLog';
+import { applyLocationStatusTag } from './locationStatus';
 import { nextInt, pickWeighted } from './prng';
 
 export interface WorldDiceOutcome {
@@ -114,8 +115,18 @@ export function applyWorldEventEffects(
 
   updated.maxHp = computeMaxHp(updated.attributes.physique, updated.conditions);
 
-  if (eff.hpDelta !== undefined) {
-    const rawHp = updated.hp + eff.hpDelta;
+  if (phase === 'adult' && eff.instantDeath) {
+    updated.hp = 0;
+  } else if (eff.hpDelta !== undefined) {
+    const chaosShock =
+      phase === 'adult' && event.tier === 'crit_failure'
+        ? save.chaos === 'chaotic'
+          ? -5
+          : save.chaos === 'unrest'
+            ? -3
+            : 0
+        : 0;
+    const rawHp = updated.hp + eff.hpDelta + chaosShock;
     // Infancy is strictly non-lethal
     updated.hp =
       phase === 'infancy'
@@ -177,12 +188,14 @@ export function applyWorldEventEffects(
 
   let combatState = nextSave.combatState;
   let nextPhase = nextSave.phase;
-  if (phase === 'adult' && eff.spawnCombat && nextSave.phase === 'adult') {
+  if (phase === 'adult' && eff.spawnCombat && nextSave.phase === 'adult' && updated.hp > 0) {
+    const chaosAtk = nextSave.chaos === 'chaotic' ? 2 : nextSave.chaos === 'unrest' ? 1 : 0;
+    const chaosHp = nextSave.chaos === 'chaotic' ? 4 : nextSave.chaos === 'unrest' ? 2 : 0;
     combatState = {
       enemyName: eff.spawnCombat.enemyName,
-      enemyHp: eff.spawnCombat.enemyHp,
-      enemyMaxHp: eff.spawnCombat.enemyHp,
-      enemyAttack: eff.spawnCombat.enemyAttack,
+      enemyHp: eff.spawnCombat.enemyHp + chaosHp,
+      enemyMaxHp: eff.spawnCombat.enemyHp + chaosHp,
+      enemyAttack: eff.spawnCombat.enemyAttack + chaosAtk,
       enemyDefense: eff.spawnCombat.enemyDefense,
       round: 1,
       contextLabel: `遭遇${eff.spawnCombat.enemyName}`,
@@ -213,6 +226,70 @@ export function applyWorldEventEffects(
 
   nextSave = appendNarrative(nextSave, 'event', `【${event.title}】${event.text}`);
 
+  // Major adult world-dice events shift the local area's dynamic status tags
+  if (phase === 'adult') {
+    if (event.tier === 'crit_failure') {
+      if (eff.factTag === 'famine' || eff.factTag === 'flood' || eff.addFlag === 'famine') {
+        nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'famine_strain', event.title);
+      } else if (event.domain === 'war' || event.domain === 'wildlife') {
+        nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'bandit_plague', event.title);
+      } else if (event.domain === 'health') {
+        nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'recovering', event.title);
+      }
+
+      // War or severe weather calamity can ruin an intact ancestral estate at this location (cache survives in rubble)
+      if (event.domain === 'war' || event.domain === 'weather') {
+        const targetEstate = (nextSave.estates ?? []).find(
+          (e) => e.locationId === updated.locationId && e.status === 'intact',
+        );
+        if (targetEstate) {
+          const efAlloc = allocateId(nextSave, 'fact');
+          nextSave = efAlloc.save;
+          const ruinSummary = `${nextSave.year}年「${event.title}」波及此地，【${targetEstate.name}】遭毁化为残垣废墟。`;
+          nextSave = {
+            ...nextSave,
+            estates: (nextSave.estates ?? []).map((e) =>
+              e.id === targetEstate.id
+                ? { ...e, status: 'ruined', ruinedYear: nextSave.year, ruinedReason: event.title }
+                : e,
+            ),
+            facts: [
+              ...nextSave.facts,
+              {
+                id: efAlloc.id,
+                year: nextSave.year,
+                season: nextSave.season,
+                locationId: updated.locationId,
+                involvedNpcIds: [updated.id],
+                tags: ['estate', 'ruin'],
+                summary: ruinSummary,
+                weight: 3,
+              },
+            ],
+          };
+          nextSave = appendEventLog(nextSave, {
+            type: 'estate_ruined',
+            actorId: updated.id,
+            locationId: updated.locationId,
+            summary: ruinSummary,
+            payload: { estateId: targetEstate.id },
+          });
+          nextSave = appendNarrative(
+            nextSave,
+            'event',
+            `【祖宅遭劫】${ruinSummary}${targetEstate.cache ? '地窖中的传家秘匣似乎尚埋于瓦砾之下。' : ''}`,
+          );
+        }
+      }
+    } else if (event.tier === 'crit_success') {
+      if (event.domain === 'weather' || eff.addFlag === 'good_harvest') {
+        nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'trade_boom', event.title);
+      } else if (event.domain === 'war') {
+        nextSave = applyLocationStatusTag(nextSave, updated.locationId, 'peaceful_order', event.title);
+      }
+    }
+  }
+
   return nextSave;
 }
 
@@ -223,8 +300,15 @@ export function rollAdultWorldDice(
 ): { save: WorldSave; outcome: WorldDiceOutcome } {
   const [rawD20, nextRng] = nextInt(save.rngState, 1, 20);
   const chaosMod = save.chaos === 'chaotic' ? -2 : save.chaos === 'unrest' ? -1 : 0;
-  const dc = 12;
-  const tier = evaluateD20Tier(rawD20, rawD20 + chaosMod, dc);
+  const dc = 13;
+  let tier = evaluateD20Tier(rawD20, rawD20 + chaosMod, dc);
+  // Harsher world-dice calamity rate in unsettled/chaotic eras
+  if (
+    tier === 'failure' &&
+    ((save.chaos === 'unrest' && rawD20 <= 2) || (save.chaos === 'chaotic' && rawD20 <= 3))
+  ) {
+    tier = 'crit_failure';
+  }
 
   let nextSave: WorldSave = { ...save, rngState: nextRng };
   const drawn = drawWorldEvent(nextSave, domain, tier, 'adult', pack);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { DOMAIN_LABELS, SOCIAL_CLASS_LABELS } from '@/engine/constants';
 import RollConfirmBar from '@/ui/components/RollConfirmBar.vue';
 import { useGameStore } from '@/ui/store/useGameStore';
@@ -12,6 +12,37 @@ const save = computed(() => store.worldSave.value!);
 const pc = computed(() => store.activeCharacter.value!);
 const infancy = computed(() => save.value.infancyState!);
 const age = computed(() => save.value.year - pc.value.birthYear);
+
+function onKeyDown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+  if (event.key !== 'Enter') return;
+  if (event.target instanceof HTMLElement) {
+    const tag = event.target.tagName;
+    if (
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      event.target.isContentEditable ||
+      event.target.closest('button, a[href], [role="button"], summary')
+    ) {
+      return;
+    }
+  }
+  const pending = store.worldSave.value?.pendingRoll;
+  if (pending && !store.dispatching.value) {
+    event.preventDefault();
+    void store.resolveRoll('accept', pending.rollId);
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeyDown);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeyDown);
+});
 </script>
 
 <template>
@@ -21,10 +52,19 @@ const age = computed(() => save.value.year - pc.value.birthYear);
         <span class="badge">第 {{ save.generation }} 世 · 幼年期</span>
         <strong class="serif" style="margin-left: 0.6rem;">{{ save.worldTitle }}</strong>
       </div>
-      <div style="display: flex; gap: 0.5rem;">
+      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <button
+          v-if="save.generation >= 2 && !save.pendingRoll && infancy.round === 1 && !infancy.quickEchoUsed"
+          class="primary"
+          :disabled="store.dispatching.value"
+          @click="store.infancyQuickEcho()"
+        >
+          1 轮前世回响（速览幼年）
+        </button>
         <button
           v-if="save.generation >= 2 && !save.pendingRoll"
           class="gold"
+          :disabled="store.dispatching.value"
           @click="store.infancySkip()"
         >
           跳过幼年期（自动结算身世卡）
@@ -66,7 +106,8 @@ const age = computed(() => save.value.year - pc.value.birthYear);
       v-if="save.pendingRoll"
       :pending-roll="save.pendingRoll"
       :fate-points="pc.fatePoints"
-      @resolve="store.resolveRoll"
+      :disabled="store.dispatching.value"
+      @resolve="(decision, rollId) => store.resolveRoll(decision, rollId)"
     />
 
     <section v-else class="card">
@@ -77,6 +118,7 @@ const age = computed(() => save.value.year - pc.value.birthYear);
             v-for="opt in infancy.pendingChoiceOptions"
             :key="opt.id"
             class="primary"
+            :disabled="store.dispatching.value"
             @click="store.infancyChoose(opt.domain, opt.id)"
           >
             {{ opt.label }}（掷 {{ DOMAIN_LABELS[opt.domain] }}）
@@ -91,6 +133,7 @@ const age = computed(() => save.value.year - pc.value.birthYear);
           <button
             v-for="d in domains"
             :key="d"
+            :disabled="store.dispatching.value"
             @click="store.infancyChoose(d)"
           >
             <strong>{{ DOMAIN_LABELS[d] }}</strong>

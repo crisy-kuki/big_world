@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
-import { toActiveAiConfig } from '@/ai/aiConfigStore';
+import { computed, onBeforeUnmount, reactive, ref } from 'vue';
+import { DEFAULT_PROFILES, toActiveAiConfig, withLauncherPreference } from '@/ai/aiConfigStore';
 import { fetchAvailableModels, testAiConnection } from '@/ai/openaiClient';
 import type { AiConnectionTestResult, AiPresetId, AiStoredSettings } from '@/types/ai';
 import { useGameStore } from '@/ui/store/useGameStore';
@@ -18,6 +18,24 @@ const loadingModels = ref(false);
 const modelList = ref<string[]>([]);
 const modelError = ref<string | null>(null);
 
+let fetchSeq = 0;
+let testSeq = 0;
+let fetchAbort: AbortController | null = null;
+let testAbort: AbortController | null = null;
+
+function cancelPendingChecks() {
+  fetchSeq++;
+  testSeq++;
+  fetchAbort?.abort();
+  fetchAbort = null;
+  testAbort?.abort();
+  testAbort = null;
+  loadingModels.value = false;
+  testing.value = false;
+}
+
+onBeforeUnmount(cancelPendingChecks);
+
 const activeProfile = computed(() => draft.profiles[draft.activePreset]);
 
 const presetLabels: Record<AiPresetId, { name: string; hint: string }> = {
@@ -27,7 +45,7 @@ const presetLabels: Record<AiPresetId, { name: string; hint: string }> = {
   },
   local_qwen: {
     name: '本地千问 (Qwen)',
-    hint: '默认 Ollama 地址 127.0.0.1:11434/v1，默认关闭思考链、30s 空闲超时',
+    hint: '默认 Ollama 地址 127.0.0.1:11434/v1，默认关闭思考链；本地模型首次调用要先加载，超时默认给到 3 分钟',
   },
   custom: {
     name: '自定义兼容端点',
@@ -36,6 +54,7 @@ const presetLabels: Record<AiPresetId, { name: string; hint: string }> = {
 };
 
 function selectPreset(id: AiPresetId) {
+  cancelPendingChecks();
   draft.activePreset = id;
   testResult.value = null;
   modelList.value = [];
@@ -43,36 +62,66 @@ function selectPreset(id: AiPresetId) {
 }
 
 async function handleFetchModels() {
+  fetchAbort?.abort();
+  const mySeq = ++fetchSeq;
+  const controller = new AbortController();
+  fetchAbort = controller;
   loadingModels.value = true;
   modelError.value = null;
   modelList.value = [];
   try {
     const cfg = toActiveAiConfig({ ...draft, enabled: true });
-    const list = await fetchAvailableModels(cfg);
+    const list = await fetchAvailableModels(cfg, { signal: controller.signal });
+    if (mySeq !== fetchSeq || controller.signal.aborted) return;
     modelList.value = list;
     if (list.length === 0) {
       modelError.value = '接口返回了空的模型列表，请手动输入模型名。';
     }
   } catch (err) {
+    if (mySeq !== fetchSeq || controller.signal.aborted) return;
     modelError.value = err instanceof Error ? err.message : String(err);
   } finally {
-    loadingModels.value = false;
+    if (mySeq === fetchSeq) {
+      loadingModels.value = false;
+      fetchAbort = null;
+    }
   }
 }
 
 async function handleTest() {
+  testAbort?.abort();
+  const mySeq = ++testSeq;
+  const controller = new AbortController();
+  testAbort = controller;
   testing.value = true;
   testResult.value = null;
   try {
     const cfg = toActiveAiConfig({ ...draft, enabled: true });
-    testResult.value = await testAiConnection(cfg);
+    const res = await testAiConnection(cfg, { signal: controller.signal });
+    if (mySeq !== testSeq || controller.signal.aborted) return;
+    testResult.value = res;
   } finally {
-    testing.value = false;
+    if (mySeq === testSeq) {
+      testing.value = false;
+      testAbort = null;
+    }
   }
 }
 
 function handleSave() {
-  store.updateAiSettings(JSON.parse(JSON.stringify(draft)));
+  cancelPendingChecks();
+  const snapshot = JSON.parse(JSON.stringify(draft)) as AiStoredSettings;
+  const rawTemp = Number(snapshot.temperature);
+  snapshot.temperature = Number.isFinite(rawTemp) ? Math.max(0, Math.min(1.5, rawTemp)) : 0.7;
+  for (const id of ['deepseek', 'local_qwen', 'custom'] as AiPresetId[]) {
+    const p = snapshot.profiles[id];
+    const rawMs = Number(p.idleTimeoutMs);
+    p.idleTimeoutMs =
+      Number.isFinite(rawMs) && rawMs > 0
+        ? Math.max(3000, Math.min(300000, Math.round(rawMs)))
+        : DEFAULT_PROFILES[id].idleTimeoutMs;
+  }
+  store.updateAiSettings(withLauncherPreference(snapshot));
   emit('close');
 }
 </script>
@@ -97,6 +146,10 @@ function handleSave() {
           {{ draft.enabled ? 'AI 已开启' : '离线模板模式' }}
         </span>
       </div>
+
+      <p class="muted launcher-hint">
+        用「启动大世书.bat」打开游戏时会自动启用本机的本地模型；在这里关掉 AI、或改用其它接口并保存后，启动器就不再自动切换。
+      </p>
 
       <div class="preset-grid">
         <button
@@ -163,8 +216,9 @@ function handleSave() {
 
         <div class="grid-2">
           <div class="field">
-            <label>流式空闲超时（毫秒，每次吐字自动重置）</label>
-            <input v-model.number="activeProfile.idleTimeoutMs" type="number" min="3000" max="120000" step="1000" />
+            <label>超时（毫秒）</label>
+            <input v-model.number="activeProfile.idleTimeoutMs" type="number" min="3000" max="300000" step="1000" />
+            <span class="muted" style="font-size: 0.78rem;">流式输出时是“多久没有新字”的上限；设定扩写、人物丰富等整段返回的调用，以此为整次上限。</span>
           </div>
           <div class="field">
             <label>文风温度（0.2 稳重 ~ 1.0 灵动）</label>
@@ -179,7 +233,7 @@ function handleSave() {
           </label>
           <label class="switch-label">
             <input v-model="activeProfile.disableThinking" type="checkbox" />
-            <span>关闭本地思考链（Qwen3 传 think:false）</span>
+            <span>关闭本地思考链（向 Ollama 发送 think:false 与 reasoning_effort:none）</span>
           </label>
           <label class="switch-label">
             <input v-model="draft.streamEnabled" type="checkbox" />
@@ -258,6 +312,10 @@ function handleSave() {
   gap: 0.45rem;
   cursor: pointer;
   font-size: 0.9rem;
+}
+.launcher-hint {
+  margin: 0;
+  font-size: 0.82rem;
 }
 .preset-grid {
   display: grid;

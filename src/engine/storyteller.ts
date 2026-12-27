@@ -42,6 +42,28 @@ export function evaluateStoryteller(save: WorldSave): StorytellerDirective {
   };
 }
 
+/**
+ * Translates storyteller pacing (preferredDifficulty / tension / reliefMode) into a gentle ±1..±2
+ * dynamic DC adjustment for quest, exploration, and trouble checks.
+ */
+export function getStorytellerDcAdjustment(save: WorldSave): { delta: number; reason?: string } {
+  const dir = evaluateStoryteller(save);
+  const st = save.storyteller;
+  const recentFails = st.recentOutcomes.filter(
+    (t) => t === 'failure' || t === 'crit_failure',
+  ).length;
+
+  if (dir.reliefMode || dir.preferredDifficulty === 'easy') {
+    const delta = st.tension >= 85 || recentFails >= 4 ? -2 : -1;
+    return { delta, reason: `喘息期 DC${delta}` };
+  }
+  if (dir.preferredDifficulty === 'hard') {
+    const delta = st.tension >= 65 ? 2 : 1;
+    return { delta, reason: delta === 2 ? '局势紧绷 DC+2' : '局势紧张 DC+1' };
+  }
+  return { delta: 0 };
+}
+
 export function recordStorytellerOutcome(
   save: WorldSave,
   tier: RollTier,

@@ -52,16 +52,19 @@ function buildPayload(
   if (opts.jsonMode) {
     payload.response_format = { type: 'json_object' };
   }
-  // Pass Ollama/Qwen3 no-think hint only on local_qwen or localhost Ollama endpoints
+  // Ollama/Qwen3 no-think hints, only on local_qwen or localhost Ollama endpoints.
+  // Ollama's OpenAI-compatible endpoint accepts `think: false` but a thinking model still reasons
+  // first and burns the output budget; reasoning_effort "none" is what actually stops it.
   if (config.disableThinking && (config.preset === 'local_qwen' || config.baseUrl.includes('11434'))) {
     payload.think = false;
+    payload.reasoning_effort = 'none';
   }
   return payload;
 }
 
 /**
  * Sends a chat/completions POST and automatically degrades once on HTTP 400
- * by stripping optional backend-specific fields (`think`, `response_format`)
+ * by stripping optional backend-specific fields (`think`, `reasoning_effort`, `response_format`)
  * so LM Studio, vLLM, llama.cpp, and older Ollama work seamlessly out of the box.
  */
 async function postChatWithCompatRetry(
@@ -78,10 +81,12 @@ async function postChatWithCompatRetry(
     signal,
   });
 
-  if (res.status === 400 && ('think' in payload || 'response_format' in payload)) {
+  if (res.status === 400 && ('think' in payload || 'response_format' in payload || 'reasoning_effort' in payload)) {
+    void res.body?.cancel().catch(() => {});
     const compatPayload = { ...payload };
     delete compatPayload.think;
     delete compatPayload.response_format;
+    delete compatPayload.reasoning_effort;
     return fetchFn(url, {
       method: 'POST',
       headers,
@@ -159,10 +164,11 @@ export async function chatCompletionJson(
       choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
     };
     const rawContent = data.choices?.[0]?.message?.content;
-    if (typeof rawContent !== 'string' || !rawContent.trim()) {
+    const cleaned = typeof rawContent === 'string' ? stripCodeFences(stripThinkTags(rawContent)) : '';
+    if (!cleaned) {
       throw new Error('AI 返回内容为空。');
     }
-    return stripCodeFences(stripThinkTags(rawContent));
+    return cleaned;
   } catch (err) {
     if (timedOut) {
       throw new Error(`AI 响应超时（超过 ${Math.round(timeoutMs / 1000)} 秒）。`);
@@ -186,10 +192,13 @@ export async function chatCompletionStream(
   const fetchFn = opts.fetchImpl ?? fetch;
   const idleTimeoutMs = opts.idleTimeoutMs ?? config.idleTimeoutMs;
   const maxStreamChars = opts.maxStreamChars ?? DEFAULT_MAX_STREAM_CHARS;
-  const maxTotalMs = opts.maxTotalMs ?? DEFAULT_MAX_TOTAL_MS;
+  const maxTotalMs = opts.maxTotalMs ?? Math.max(DEFAULT_MAX_TOTAL_MS, idleTimeoutMs + 120000);
+  const useSse = config.streamEnabled !== false;
 
   const { url, headers } = resolveEndpoint(config, '/chat/completions');
-  headers.Accept = 'text/event-stream';
+  if (useSse) {
+    headers.Accept = 'text/event-stream';
+  }
   const { controller, cleanup } = combineSignals(opts.signal);
 
   let idleTimedOut = false;
@@ -214,22 +223,27 @@ export async function chatCompletionStream(
   const thinkFilter = new ThinkTagFilter();
   let fullCleanText = '';
 
-  const emitClean = (rawPiece: string) => {
-    const clean = thinkFilter.push(rawPiece);
-    if (!clean) return;
+  const emitClipped = (text: string) => {
+    if (!text) return;
     const remaining = maxStreamChars - fullCleanText.length;
     if (remaining <= 0) {
       controller.abort();
       return;
     }
-    const clipped = clean.length > remaining ? clean.slice(0, remaining) : clean;
+    const clipped = text.length > remaining ? text.slice(0, remaining) : text;
     fullCleanText += clipped;
     onDelta(clipped);
   };
 
+  const emitClean = (rawPiece: string) => {
+    const clean = thinkFilter.push(rawPiece);
+    emitClipped(clean);
+  };
+
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   try {
     const payload = buildPayload(config, messages, {
-      stream: true,
+      stream: useSse,
       jsonMode: false,
       maxTokens: opts.maxTokens,
     });
@@ -240,9 +254,9 @@ export async function chatCompletionStream(
       throw formatHttpError(res.status, errText);
     }
 
-    // Fallback if server ignored stream:true and returned plain JSON
+    // Plain JSON response (either streamEnabled=false or server ignored stream:true)
     const contentType = res.headers.get('content-type') ?? '';
-    if (contentType.includes('application/json') && !contentType.includes('text/event-stream')) {
+    if (!useSse || (contentType.includes('application/json') && !contentType.includes('text/event-stream'))) {
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
@@ -258,7 +272,7 @@ export async function chatCompletionStream(
       throw new Error('AI 流式响应体为空。');
     }
 
-    const reader = res.body.getReader();
+    reader = res.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let lineBuffer = '';
     let sawDone = false;
@@ -276,13 +290,13 @@ export async function chatCompletionStream(
         const line = rawLine.trim();
         if (!line || line.startsWith(':')) continue;
         if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (payload === '[DONE]') {
+        const payloadStr = line.slice(5).trim();
+        if (payloadStr === '[DONE]') {
           sawDone = true;
           break;
         }
         try {
-          const parsed = JSON.parse(payload) as {
+          const parsed = JSON.parse(payloadStr) as {
             choices?: Array<{
               delta?: { content?: string | null; reasoning_content?: string | null };
             }>;
@@ -299,27 +313,28 @@ export async function chatCompletionStream(
       if (sawDone) break;
     }
 
-    // Flush UTF-8 decoder & think tag filter
-    lineBuffer += decoder.decode();
-    if (lineBuffer.trim().startsWith('data:')) {
-      const payload = lineBuffer.trim().slice(5).trim();
-      if (payload && payload !== '[DONE]') {
-        try {
-          const parsed = JSON.parse(payload) as {
-            choices?: Array<{ delta?: { content?: string | null } }>;
-          };
-          const piece = parsed.choices?.[0]?.delta?.content;
-          if (typeof piece === 'string' && piece.length > 0) emitClean(piece);
-        } catch {
-          // ignore
+    // Flush trailing UTF-8 buffer only if stream ended without [DONE]
+    if (!sawDone) {
+      lineBuffer += decoder.decode();
+      if (lineBuffer.trim().startsWith('data:')) {
+        const payloadStr = lineBuffer.trim().slice(5).trim();
+        if (payloadStr && payloadStr !== '[DONE]') {
+          try {
+            const parsed = JSON.parse(payloadStr) as {
+              choices?: Array<{ delta?: { content?: string | null } }>;
+            };
+            const piece = parsed.choices?.[0]?.delta?.content;
+            if (typeof piece === 'string' && piece.length > 0) emitClean(piece);
+          } catch {
+            // ignore
+          }
         }
       }
     }
 
     const tail = thinkFilter.flush();
-    if (tail) {
-      fullCleanText += tail;
-      onDelta(tail);
+    if (tail && fullCleanText.length < maxStreamChars) {
+      emitClipped(tail);
     }
 
     return fullCleanText;
@@ -339,6 +354,9 @@ export async function chatCompletionStream(
     }
     throw err instanceof Error ? err : new Error(String(err));
   } finally {
+    if (reader) {
+      await reader.cancel().catch(() => {});
+    }
     if (idleTimer) clearTimeout(idleTimer);
     clearTimeout(totalTimer);
     cleanup();
@@ -352,7 +370,12 @@ export async function fetchAvailableModels(
   const fetchFn = opts.fetchImpl ?? fetch;
   const { url, headers } = resolveEndpoint(config, '/models');
   const { controller, cleanup } = combineSignals(opts.signal);
-  const timer = setTimeout(() => controller.abort(), Math.min(10000, config.idleTimeoutMs));
+  const timeoutMs = Math.min(10000, config.idleTimeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
   try {
     const res = await fetchFn(url, { method: 'GET', headers, signal: controller.signal });
@@ -364,6 +387,14 @@ export async function fetchAvailableModels(
     return (data.data ?? [])
       .map((m) => m.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  } catch (err) {
+    if (timedOut) {
+      throw new Error(`拉取模型列表超时（超过 ${Math.round(timeoutMs / 1000)} 秒）。`);
+    }
+    if (controller.signal.aborted) {
+      throw new Error('拉取模型列表已取消。');
+    }
+    throw err instanceof Error ? err : new Error(String(err));
   } finally {
     clearTimeout(timer);
     cleanup();
@@ -372,7 +403,7 @@ export async function fetchAvailableModels(
 
 export async function testAiConnection(
   config: AiConfig,
-  opts: { fetchImpl?: typeof fetch } = {},
+  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
 ): Promise<AiConnectionTestResult> {
   const start = Date.now();
   try {
@@ -382,7 +413,7 @@ export async function testAiConnection(
         { role: 'system', content: '你是一个连通性测试助手，请返回 JSON：{"ok":true,"reply":"已连通"}' },
         { role: 'user', content: '请回复已连通' },
       ],
-      { fetchImpl: opts.fetchImpl, jsonMode: false, maxTokens: 32 },
+      { signal: opts.signal, fetchImpl: opts.fetchImpl, jsonMode: false, maxTokens: 32 },
     );
     return {
       ok: true,

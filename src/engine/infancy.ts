@@ -22,7 +22,12 @@ import { resolvePendingRoll, startSkillCheck } from './dice';
 import { allocateId, appendEventLog, appendNarrative } from './eventLog';
 import { nextInt, pickOne, pickWeighted } from './prng';
 import { applyWorldEventEffects, drawWorldEvent } from './worldDice';
-import { createEmptySkills, createGeneratedNpc, generateNpcName } from './worldGen';
+import {
+  createEmptySkills,
+  createGeneratedNpc,
+  generateNpcName,
+  promoteMinorCharacterToAdult,
+} from './worldGen';
 
 export interface InfancyRoundResult {
   round: number;
@@ -57,14 +62,31 @@ export function spawnNewborn(
     isReincarnation?: boolean;
     predecessorId?: string;
     carriedFatePoints?: number;
+    startLocationId?: string;
   },
 ): WorldSave {
   let nextSave = save;
   let r = nextSave.rngState;
 
   const settlements = nextSave.map.locations.filter((l) => l.kind !== 'wilderness');
-  let homeLoc = settlements[0];
-  if (options?.isReincarnation && options.predecessorId) {
+  let homeLoc = settlements[0] ?? nextSave.map.locations[0];
+  if (options?.startLocationId) {
+    const pickedLoc = nextSave.map.locations.find((l) => l.id === options.startLocationId);
+    if (pickedLoc) {
+      homeLoc = pickedLoc;
+      if (!pickedLoc.discovered) {
+        nextSave = {
+          ...nextSave,
+          map: {
+            ...nextSave.map,
+            locations: nextSave.map.locations.map((l) =>
+              l.id === pickedLoc.id ? { ...l, discovered: true } : l,
+            ),
+          },
+        };
+      }
+    }
+  } else if (options?.isReincarnation && options.predecessorId) {
     const pred = nextSave.characters[options.predecessorId];
     const [sameTownRoll, r1] = nextInt(r, 0, 1);
     r = r1;
@@ -184,6 +206,7 @@ export function spawnNewborn(
     relationships: [
       { targetId: motherCreated.npc.id, type: 'spouse', affinity: 70 },
       { targetId: pcId, type: 'child', affinity: 75 },
+      ...(siblingNpc ? [{ targetId: siblingNpc.id, type: 'child' as const, affinity: 70 }] : []),
     ],
   };
 
@@ -197,6 +220,7 @@ export function spawnNewborn(
     relationships: [
       { targetId: father.id, type: 'spouse', affinity: 70 },
       { targetId: pcId, type: 'child', affinity: 80 },
+      ...(siblingNpc ? [{ targetId: siblingNpc.id, type: 'child' as const, affinity: 75 }] : []),
     ],
   };
 
@@ -304,7 +328,13 @@ export function spawnNewborn(
     deathSettlementState: undefined,
     aftermathState: undefined,
     passingYearsState: undefined,
+    passingYearsPrompt: undefined,
+    pendingWishChoices: undefined,
+    activeTroubleCrisis: undefined,
+    knownSecretNpcIds: undefined,
     combatState: undefined,
+    clocks: [],
+    lastResolvedRoll: undefined,
   };
 
   nextSave = appendEventLog(nextSave, {
@@ -339,9 +369,8 @@ export function chooseInfancyDomain(
   if (save.chaos === 'chaotic') extraMod -= 1;
 
   const choiceNote = choiceId
-    ? pack.infancyChoices
-        .flatMap((c) => c.options)
-        .find((o) => o.id === choiceId)?.label
+    ? state.pendingChoiceOptions?.find((o) => o.id === choiceId)?.label ??
+      pack.infancyChoices.flatMap((c) => c.options).find((o) => o.id === choiceId)?.label
     : undefined;
 
   return startSkillCheck(save, {
@@ -404,24 +433,40 @@ function finalizeAdulthood(save: WorldSave, pack: EraPack): WorldSave {
   const baseMoney = STARTING_MONEY_BY_CLASS[pc.socialClass];
   const money = Math.max(15, baseMoney + (state.familyWealth - 2) * 20);
 
-  // Pick a Wish driven by infancy flags first
-  const flagWish = pack.wishTemplates.find((w) => w.triggerFlag && state.flags.includes(w.triggerFlag));
-  let wishTpl = flagWish;
-  if (!wishTpl) {
-    [wishTpl, r] = pickOne(nextSave.rngState, pack.wishTemplates);
-    nextSave = { ...nextSave, rngState: r };
+  // Build 2~3 candidate wishes tailored to infancy flags & predecessor legacy (candidate #0 set as default)
+  const flagMatched = pack.wishTemplates.filter((w) => w.triggerFlag && state.flags.includes(w.triggerFlag));
+  const predecessorWish =
+    save.biographies.length > 0
+      ? pack.wishTemplates.find((w) => w.kind === 'relic' || w.kind === 'avenge')
+      : undefined;
+  const candidatePool = [
+    ...flagMatched,
+    ...(predecessorWish ? [predecessorWish] : []),
+    ...pack.wishTemplates,
+  ];
+  const uniqueTpls: typeof pack.wishTemplates = [];
+  const seenWishIds = new Set<string>();
+  for (const tpl of candidatePool) {
+    if (seenWishIds.has(tpl.id)) continue;
+    seenWishIds.add(tpl.id);
+    uniqueTpls.push(tpl);
+    if (uniqueTpls.length >= 3) break;
   }
-  const wishAlloc = allocateId(nextSave, 'wish');
-  nextSave = wishAlloc.save;
-  const wish: Wish = {
-    id: wishAlloc.id,
-    title: wishTpl.title,
-    description: wishTpl.description,
-    kind: wishTpl.kind,
-    targetAmount: wishTpl.targetAmount,
-    targetNpcId: pc.family.parentIds[0],
-    completed: false,
-  };
+  const candidateWishes: Wish[] = [];
+  for (const tpl of uniqueTpls) {
+    const wishAlloc = allocateId(nextSave, 'wish');
+    nextSave = wishAlloc.save;
+    candidateWishes.push({
+      id: wishAlloc.id,
+      title: tpl.title,
+      description: tpl.description,
+      kind: tpl.kind,
+      targetAmount: tpl.targetAmount,
+      targetNpcId: pc.family.parentIds[0],
+      completed: false,
+    });
+  }
+  const wish = candidateWishes[0];
 
   const closeNpcIds = [...pc.family.parentIds, ...pc.family.siblingIds].filter(
     (id) => nextSave.characters[id]?.status === 'alive',
@@ -453,14 +498,32 @@ function finalizeAdulthood(save: WorldSave, pack: EraPack): WorldSave {
     backgroundCard,
   };
 
+  // Graduate any non-PC characters (such as older sibling or prior-gen children) who reached adulthood during infancy
+  const updatedChars: Record<string, Character> = {
+    ...nextSave.characters,
+    [pc.id]: adultPc,
+  };
+  let promoRng = nextSave.rngState;
+  for (const ch of Object.values(updatedChars)) {
+    if (
+      ch.id !== pc.id &&
+      ch.status === 'alive' &&
+      ch.occupation === '幼童' &&
+      nextSave.year - ch.birthYear >= BASELINE.adulthoodAge
+    ) {
+      const grad = promoteMinorCharacterToAdult(ch, pack, promoRng);
+      updatedChars[ch.id] = grad.character;
+      promoRng = grad.rng;
+    }
+  }
+
   nextSave = {
     ...nextSave,
+    rngState: promoRng,
     phase: 'adult',
     infancyState: undefined,
-    characters: {
-      ...nextSave.characters,
-      [pc.id]: adultPc,
-    },
+    pendingWishChoices: candidateWishes.length > 1 ? candidateWishes : undefined,
+    characters: updatedChars,
   };
 
   const adultMsg = `【成年立身】光阴似箭，${adultPc.name}已满 ${BASELINE.adulthoodAge} 岁。身世：${backgroundCard.title}；心愿：「${wish.title}」。你可以查看地图与告示，或与乡邻亲友攀谈以开启行迹。`;
@@ -478,7 +541,7 @@ function finalizeAdulthood(save: WorldSave, pack: EraPack): WorldSave {
 export function commitInfancyRoll(
   save: WorldSave,
   rollId: string,
-  decision: 'accept' | 'reroll' | 'shift_tier',
+  decision: 'accept' | 'reroll' | 'shift_tier' | 'push',
   pack: EraPack,
 ): { save: WorldSave; roundSummary: InfancyRoundResult } {
   if (save.phase !== 'infancy' || !save.infancyState) {
@@ -487,7 +550,7 @@ export function commitInfancyRoll(
   const { save: afterResolve, resolved } = resolvePendingRoll(save, rollId, decision);
   const domain = (resolved.context.domain as WorldDomain) ?? 'weather';
   const state = afterResolve.infancyState!;
-  const drawPhase = state.isReincarnation ? 'reincarnation' : 'infancy';
+  const drawPhase = state.isReincarnation || state.quickEchoUsed ? 'reincarnation' : 'infancy';
 
   const drawn = drawWorldEvent(afterResolve, domain, resolved.tier, drawPhase, pack, state.flags);
   let nextSave = applyWorldEventEffects(drawn.save, drawn.event, afterResolve.activeCharacterId, 'infancy');
@@ -545,11 +608,103 @@ export function commitInfancyRoll(
   };
 }
 
-export function skipInfancy(save: WorldSave, pack: EraPack): WorldSave {
+export function startQuickPredecessorEcho(save: WorldSave, pack: EraPack): WorldSave {
+  if (save.phase !== 'infancy' || !save.infancyState) {
+    throw new Error('当前不在婴儿期，无法开启前世回响速览。');
+  }
+  if (save.generation < 2) {
+    throw new Error('仅第二世及以上可开启「1 轮前世回响」速览。');
+  }
+  if (save.pendingRoll !== null) {
+    throw new Error('请先确认当前待决掷骰。');
+  }
+  const state = save.infancyState;
+  if (state.round > 1 || state.quickEchoUsed) {
+    throw new Error('幼年期已推进，不可再切换为前世回响速览。');
+  }
+
+  const pc = save.characters[save.activeCharacterId];
+  const yearsSkipped = Math.max(0, (state.totalRounds - 1) * BASELINE.yearsPerInfancyRound);
+  const [wealthShift, nextRng] = nextInt(save.rngState, -1, 1);
+  const nextWealth = Math.max(1, Math.min(5, state.familyWealth + wealthShift));
+  const nextYear = save.year + yearsSkipped;
+
+  const predChar = state.predecessorId ? save.characters[state.predecessorId] : undefined;
+  const latestBio = save.biographies[save.biographies.length - 1];
+  const predName = predChar?.name ?? latestBio?.name ?? '前世故人';
+  const latestLegend = save.legends[save.legends.length - 1];
+  const latestTrace = save.traces[save.traces.length - 1];
+
+  const echoOptions: Array<{ id: string; label: string; domain: WorldDomain }> = [
+    {
+      id: 'echo_legend',
+      label: latestLegend
+        ? `听闻乡里传颂「${latestLegend.title}」（前世传说）`
+        : `听闻前人【${predName}】的旧闻传说`,
+      domain: 'weather',
+    },
+    {
+      id: 'echo_trace',
+      label: latestTrace
+        ? `随长辈途经【${latestTrace.ownerName}】旧年留痕处`
+        : `随长辈踏青寻访前人旧迹`,
+      domain: 'wildlife',
+    },
+    {
+      id: 'echo_kin',
+      label: `旁听前人【${predName}】故旧亲邻议论世道`,
+      domain: 'war',
+    },
+  ];
+
+  const wealthNote =
+    wealthShift > 0
+      ? '这些年家计颇有起色'
+      : wealthShift < 0
+        ? '这些年家境略显吃紧'
+        : '这些年家道尚算平稳';
+  const summaryLine = `${nextYear}年（${yearsSkipped} 岁）：光阴飞逝，${wealthNote}；前世余韵正悄然触及你的少年时节。`;
+  const homeName = save.map.locations.find((l) => l.id === pc?.homeLocationId)?.name ?? '乡里';
+  const roundText = `【1 轮前世回响】你在${homeName}转眼长至 ${yearsSkipped} 岁（${wealthNote}）。虽然未再细历幼年诸事，但前人【${predName}】留在世间的传说、故亲与留痕却在此时与你相逢。择一桩前世回响掷骰，便可定下少年气象并直接成年立身。`;
+
+  let nextSave: WorldSave = {
+    ...save,
+    rngState: nextRng,
+    year: nextYear,
+    infancyState: {
+      ...state,
+      round: state.totalRounds,
+      familyWealth: nextWealth,
+      quickEchoUsed: true,
+      highlights: [...state.highlights, summaryLine],
+      lastRoundText: roundText,
+      pendingChoicePrompt: '择一桩前世回响掷骰，定下少年气象并直接成年：',
+      pendingChoiceOptions: echoOptions,
+    },
+  };
+
+  // Ensure pack is referenced cleanly (kept in signature for consistency with infancy APIs)
+  void pack;
+
+  nextSave = appendEventLog(nextSave, {
+    type: 'infancy_quick_echo',
+    actorId: save.activeCharacterId,
+    locationId: pc?.locationId,
+    summary: `开启「1 轮前世回响」速览，越过 ${yearsSkipped} 载直入少年定局`,
+    payload: { yearsSkipped, predecessorName: predName, wealthShift },
+  });
+  return appendNarrative(nextSave, 'narration', roundText);
+}
+
+export function skipInfancy(
+  save: WorldSave,
+  pack: EraPack,
+  opts?: { allowGen1?: boolean },
+): WorldSave {
   if (save.phase !== 'infancy' || !save.infancyState) {
     throw new Error('当前不在婴儿期，无法跳过。');
   }
-  if (save.generation < 2) {
+  if (save.generation < 2 && !opts?.allowGen1) {
     throw new Error('第一世不可跳过婴儿期，从第二世起才可跳过。');
   }
   if (save.pendingRoll !== null) {
@@ -572,4 +727,50 @@ export function skipInfancy(save: WorldSave, pack: EraPack): WorldSave {
     actorId: nextSave.activeCharacterId,
     summary: '跳过婴儿期并自动结算身世卡。',
   });
+}
+
+export function chooseAdultWish(
+  save: WorldSave,
+  wishId: string,
+  customTitle?: string,
+  customDescription?: string,
+): WorldSave {
+  const pc = save.characters[save.activeCharacterId];
+  if (!pc || save.phase !== 'adult') {
+    throw new Error('当前阶段无法择定此生心愿。');
+  }
+  const choices = save.pendingWishChoices ?? [];
+  const chosen = choices.find((w) => w.id === wishId);
+  if (!chosen) {
+    throw new Error(`找不到候补心愿：${wishId}`);
+  }
+  const finalWish: Wish = {
+    ...chosen,
+    title: customTitle?.trim().slice(0, 24) || chosen.title,
+    description: customDescription?.trim().slice(0, 90) || chosen.description,
+  };
+  let nextSave: WorldSave = {
+    ...save,
+    pendingWishChoices: undefined,
+    characters: {
+      ...save.characters,
+      [pc.id]: {
+        ...pc,
+        wish: finalWish,
+        goal: finalWish.title,
+      },
+    },
+  };
+  nextSave = appendEventLog(nextSave, {
+    type: 'wish_chosen',
+    actorId: pc.id,
+    locationId: pc.locationId,
+    summary: `立下此生心愿：【${finalWish.title}】`,
+    payload: { wishId: finalWish.id, kind: finalWish.kind },
+  });
+  return appendNarrative(
+    nextSave,
+    'event',
+    `【立志成行】你定下此生心愿「${finalWish.title}」——${finalWish.description}`,
+  );
 }

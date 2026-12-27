@@ -61,9 +61,21 @@ export class TemplateNarrator implements NarratorPort {
     }
 
     if (ctx.activeQuestHeading && ctx.activeQuestDescription) {
+      const troublePrefix = save.activeTroubleCrisis
+        ? `【隐患当前 · ${save.activeTroubleCrisis.title}】${save.activeTroubleCrisis.summary}\n`
+        : '';
       return {
         heading: ctx.activeQuestHeading,
-        narration: ctx.activeQuestDescription,
+        narration: `${troublePrefix}${ctx.activeQuestDescription}`,
+        actions: ctx.actions,
+      };
+    }
+
+    if (save.phase === 'adult' && save.activeTroubleCrisis) {
+      const cr = save.activeTroubleCrisis;
+      return {
+        heading: `隐患危机 · ${cr.title}`,
+        narration: `身在${ctx.locationName}，你背负的旧患终于发作：${cr.summary} 眼下须择一法应对，或趁机彻底了断，或暂且周旋脱身。`,
         actions: ctx.actions,
       };
     }

@@ -1,7 +1,14 @@
 import type { AiContextSlice } from '@/types/ai';
 import type { EraPack } from '@/types/era';
 import type { WorldSave } from '@/types/world';
-import { SEASON_LABELS, SOCIAL_CLASS_LABELS } from './constants';
+import {
+  CODEX_LIMITS,
+  LOCATION_STATUS_TAG_META,
+  SEASON_LABELS,
+  SOCIAL_CLASS_LABELS,
+} from './constants';
+import { getSceneInnerVoice } from './innerVoice';
+import { peekOracleSeed } from './oracleEngine';
 import { getLegalQuestExits } from './questEngine';
 
 /**
@@ -15,8 +22,34 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
   const loc = save.map.locations.find((l) => l.id === pc?.locationId) ?? save.map.locations[0];
 
   const groupMap = new Map((save.groupCards ?? []).map((g) => [g.id, g.name]));
+  const famIds = new Set([
+    ...(pc?.family.parentIds ?? []),
+    ...(pc?.family.siblingIds ?? []),
+    ...(pc?.family.childIds ?? []),
+    ...(pc?.family.spouseId ? [pc.family.spouseId] : []),
+  ]);
+  const questGiverIds = new Set(
+    save.activeQuests.filter((q) => q.status === 'active').map((q) => q.giverNpcId),
+  );
+  const relMap = new Map((pc?.relationships ?? []).map((r) => [r.targetId, r.affinity]));
+  const npcPriority = (c: (typeof save.characters)[string]): number => {
+    if (c.isKeyNpc) return 0;
+    if (questGiverIds.has(c.id)) return 1;
+    if (famIds.has(c.id)) return 2;
+    if (relMap.has(c.id)) return 3;
+    if (c.depth === 'full' && save.year - c.birthYear >= 16) return 4;
+    if (c.depth === 'full') return 5;
+    return 6;
+  };
   const presentNpcs = Object.values(save.characters)
     .filter((c) => c.status === 'alive' && !c.isPlayerControlled && c.locationId === loc.id)
+    .sort((a, b) => {
+      const diff = npcPriority(a) - npcPriority(b);
+      if (diff !== 0) return diff;
+      const affA = Math.abs(relMap.get(a.id) ?? 0);
+      const affB = Math.abs(relMap.get(b.id) ?? 0);
+      return affB - affA;
+    })
     .slice(0, 8)
     .map((npc) => {
       const rel = pc?.relationships.find((r) => r.targetId === npc.id);
@@ -56,13 +89,17 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
     }
   }
 
-  // Score and select up to 10 most relevant structured facts
+  // Score and select up to 10 most relevant structured facts (keeps prompt length constant for small local models)
+  const knownSecrets = new Set(save.knownSecretNpcIds ?? []);
   const relevantFacts = [...save.facts]
     .sort((a, b) => {
       const score = (f: typeof a) => {
         let s = f.weight * 3;
         if (f.locationId === loc.id) s += 5;
         if (pc && f.involvedNpcIds.includes(pc.id)) s += 4;
+        if (activeQuestRecord && f.involvedNpcIds.includes(activeQuestRecord.giverNpcId)) s += 4;
+        if (save.activeTroubleCrisis && f.tags.includes('trouble')) s += 5;
+        if (f.involvedNpcIds.some((id) => knownSecrets.has(id))) s += 3;
         if (save.year - f.year <= 5) s += 2;
         return s;
       };
@@ -112,12 +149,13 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
       return score(b) - score(a);
     })
     .slice(0, 4)
+    // Card text is cut at the same limits the editors enforce, so nothing the player wrote is lost here
     .map((g) => ({
       id: g.id,
       name: g.name,
       sharedTraits: g.sharedTraits.slice(0, 4),
-      description: g.description.slice(0, 110),
-      attitudeNote: g.attitudeNote?.slice(0, 70),
+      description: g.description.slice(0, CODEX_LIMITS.groupDescription),
+      attitudeNote: g.attitudeNote?.slice(0, CODEX_LIMITS.groupAttitudeNote),
     }));
 
   // Collect up to 6 personal trait cards relevant to the player or present NPCs
@@ -137,8 +175,8 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
       id: t.id,
       name: t.name,
       characterName: t.characterName,
-      summary: t.summary.slice(0, 60),
-      behaviorGuide: t.behaviorGuide.slice(0, 100),
+      summary: t.summary.slice(0, CODEX_LIMITS.traitSummary),
+      behaviorGuide: t.behaviorGuide.slice(0, CODEX_LIMITS.traitGuide),
     }));
 
   // Collect up to 5 key NPCs
@@ -157,20 +195,42 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
 
   const directives = save.storyDirectives;
   const longBackgroundExcerpt = directives?.longBackground
-    ? directives.longBackground.slice(0, 420)
+    ? directives.longBackground.slice(0, CODEX_LIMITS.longBackground)
     : undefined;
+  const collectiveEthos = directives?.collectiveEthos
+    ? directives.collectiveEthos.slice(0, CODEX_LIMITS.collectiveEthos)
+    : undefined;
+  const toneOverride = directives?.toneOverride
+    ? directives.toneOverride.slice(0, CODEX_LIMITS.toneOverride)
+    : undefined;
+  const centralConflict = directives?.centralConflict
+    ? directives.centralConflict.slice(0, CODEX_LIMITS.centralConflict)
+    : undefined;
+  const narrativeTaboos = directives?.narrativeTaboos
+    ? directives.narrativeTaboos.slice(0, CODEX_LIMITS.narrativeTaboos)
+    : undefined;
+  const locationStatusLabels = (loc.statusTags ?? [])
+    .map((t) => LOCATION_STATUS_TAG_META[t]?.label)
+    .filter((x): x is string => Boolean(x));
+
+  const innerVoice =
+    save.phase === 'adult' || save.phase === 'combat' || save.phase === 'aftermath'
+      ? getSceneInnerVoice(save)?.formatted
+      : undefined;
+  const oracleSeed = save.phase === 'adult' ? peekOracleSeed(save, pack) : undefined;
 
   return {
     eraName: pack.name,
-    styleTone: directives?.toneOverride || pack.styleGuide.tone,
+    styleTone: toneOverride || pack.styleGuide.tone,
     supernatural: save.supernatural,
     worldTitle: save.worldTitle,
     worldSummary: save.worldSummary,
     longBackgroundExcerpt,
-    collectiveEthos: directives?.collectiveEthos || undefined,
-    toneOverride: directives?.toneOverride,
-    centralConflict: directives?.centralConflict,
-    narrativeTaboos: directives?.narrativeTaboos,
+    collectiveEthos,
+    toneOverride,
+    centralConflict,
+    narrativeScale: directives?.narrativeScale,
+    narrativeTaboos,
     factions: save.factions.slice(0, 8),
     customs: save.customs,
     relevantGroupCards,
@@ -185,6 +245,7 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
       name: loc.name,
       kind: loc.kind,
       description: loc.description,
+      statusTags: locationStatusLabels.length > 0 ? locationStatusLabels : undefined,
     },
     presentNpcs,
     player: pc
@@ -224,5 +285,7 @@ export function buildAiContextSlice(save: WorldSave, pack: EraPack): AiContextSl
     relevantFacts,
     recentEvents,
     earlierSummary,
+    innerVoiceLine: innerVoice,
+    oracleSeed,
   };
 }

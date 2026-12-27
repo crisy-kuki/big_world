@@ -37,6 +37,7 @@ const presetBackgroundSchema = z.object({
   customs: z.string().min(1),
   rumors: z.array(z.string().min(1)).min(1),
   defaultChaos: chaosSchema,
+  factionMembers: z.record(z.string(), z.array(z.string().min(1)).min(1)).optional(),
 });
 
 const worldEventEffectsSchema = z.object({
@@ -91,6 +92,8 @@ const questOutcomeSchema = z.object({
     })
     .optional(),
   grantSkillExp: skillKeySchema.optional(),
+  suppressBaseRewards: z.boolean().optional(),
+  suppressBaseReputation: z.boolean().optional(),
 });
 
 const questOptionSchema = z.object({
@@ -128,6 +131,44 @@ const questArchetypeSchema = z.object({
   stages: z.array(questStageSchema).min(3),
   legacyHookTitle: z.string().min(1),
   legacyHookSummary: z.string().min(1),
+}).superRefine((quest, ctx) => {
+  const stageIds = new Set<string>();
+  for (let i = 0; i < quest.stages.length; i++) {
+    const st = quest.stages[i];
+    if (stageIds.has(st.id)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['stages', i, 'id'],
+        message: `重复的任务阶段 ID：${st.id}`,
+      });
+    }
+    stageIds.add(st.id);
+  }
+  for (let i = 0; i < quest.stages.length; i++) {
+    const st = quest.stages[i];
+    const optIds = new Set<string>();
+    for (let j = 0; j < st.options.length; j++) {
+      const opt = st.options[j];
+      if (optIds.has(opt.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['stages', i, 'options', j, 'id'],
+          message: `重复的任务选项 ID：${opt.id}`,
+        });
+      }
+      optIds.add(opt.id);
+      for (const tier of ['crit_failure', 'failure', 'success', 'crit_success'] as const) {
+        const nextId = opt.outcomes[tier].nextStageId;
+        if (nextId !== 'COMPLETE' && nextId !== 'FAIL' && !stageIds.has(nextId)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['stages', i, 'options', j, 'outcomes', tier, 'nextStageId'],
+            message: `无效的跳转阶段 ID：${nextId}`,
+          });
+        }
+      }
+    }
+  }
 });
 
 export const eraPackSchema = z.object({
@@ -203,10 +244,51 @@ export const eraPackSchema = z.object({
   styleGuide: z.object({
     tone: z.string().min(1),
     currencyUnit: z.string().min(1),
-    legendDriftTemplates: z.array(z.string().min(1)).min(1),
+    legendDriftTemplates: z
+      .array(
+        z.string().min(1).refine((s) => s.includes('{text}'), {
+          message: '传说走样模板必须包含 {text} 占位符',
+        }),
+      )
+      .min(1),
   }),
+}).superRefine((pack, ctx) => {
+  const checkUnique = (items: Array<{ id: string }>, field: string) => {
+    const seen = new Set<string>();
+    for (let i = 0; i < items.length; i++) {
+      if (seen.has(items[i].id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [field, i, 'id'],
+          message: `重复的 ID：${items[i].id}`,
+        });
+      }
+      seen.add(items[i].id);
+    }
+  };
+  checkUnique(pack.presets, 'presets');
+  checkUnique(pack.worldEvents, 'worldEvents');
+  checkUnique(pack.questArchetypes, 'questArchetypes');
 });
 
 export function validateEraPack(raw: unknown): EraPack {
   return eraPackSchema.parse(raw) as EraPack;
+}
+
+export function parseEraPackJson(jsonText: string): EraPack {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(jsonText);
+  } catch {
+    throw new Error('自定义时代包不是合法的 JSON 文件，请检查格式。');
+  }
+  const parsed = eraPackSchema.safeParse(raw);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .slice(0, 3)
+      .map((issue) => `${issue.path.join('.') || '根节点'}：${issue.message}`)
+      .join('；');
+    throw new Error(`时代包字段校验未通过（共 ${parsed.error.issues.length} 处）：${details}`);
+  }
+  return parsed.data as EraPack;
 }

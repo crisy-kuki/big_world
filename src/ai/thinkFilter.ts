@@ -159,10 +159,18 @@ export class DelimiterStreamParser {
           this.emitNarration(this.buffer.slice(0, tripleIdx));
           this.buffer = this.buffer.slice(tripleIdx);
         }
-        // Wait until finish or full META_MARKER arrives (cap wait at 40 chars if it was prose)
+        // Wait until finish or full META_MARKER arrives (cap wait at 40 chars if it was prose),
+        // but preserve any later '<<<' or trailing partial prefix of META_MARKER in the buffer.
         if (this.buffer.length > 40 && !this.buffer.includes('{')) {
-          this.emitNarration(this.buffer);
-          this.buffer = '';
+          const nextTriple = this.buffer.indexOf('<<<', 3);
+          if (nextTriple !== -1) {
+            this.emitNarration(this.buffer.slice(0, nextTriple));
+            this.buffer = this.buffer.slice(nextTriple);
+          } else {
+            const safeEnd = Math.max(3, this.buffer.length - hold);
+            this.emitNarration(this.buffer.slice(0, safeEnd));
+            this.buffer = this.buffer.slice(safeEnd);
+          }
         }
         return;
       }

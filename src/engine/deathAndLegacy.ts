@@ -10,6 +10,7 @@ import type {
 } from '@/types/world';
 import {
   BASELINE,
+  RELATIONSHIP_TYPE_LABELS,
   SOCIAL_CLASS_LABELS,
   SOCIAL_CLASS_POWER,
 } from './constants';
@@ -41,28 +42,36 @@ function computeLocationDistances(save: WorldSave, startLocId: string): Map<stri
 }
 
 function describeRelation(deceased: Character, candidate: Character): { label: string; isDeepBond: boolean; sortBonus: number } {
-  const rel = candidate.relationships.find((r) => r.targetId === deceased.id);
   const reverseRel = deceased.relationships.find((r) => r.targetId === candidate.id);
-  const r = rel ?? reverseRel;
-  if (!r) return { label: '同地路人', isDeepBond: false, sortBonus: 0 };
+  const rel = candidate.relationships.find((r) => r.targetId === deceased.id);
+  if (!reverseRel && !rel) return { label: '同地路人', isDeepBond: false, sortBonus: 0 };
 
-  const typeMap: Record<string, string> = {
-    parent: '双亲',
-    child: '子女',
-    sibling: '手足',
-    spouse: '配偶',
-    friend: '挚友',
-    mentor: '师长',
-    rival: '宿敌',
-    creditor: '债主',
-    benefactor: '恩人',
-    acquaintance: '相识',
+  const invertAsymmetric: Record<string, string> = {
+    parent: 'child',
+    child: 'parent',
+    mentor: 'apprentice',
+    apprentice: 'mentor',
   };
-  const isFamily = ['parent', 'child', 'sibling', 'spouse'].includes(r.type);
-  const isDeepBond = isFamily || r.affinity >= 60;
-  const sortBonus = isFamily ? 100 : r.affinity >= 50 ? 60 : 25;
+  const roleType = reverseRel ? reverseRel.type : (invertAsymmetric[rel!.type] ?? rel!.type);
+  const affinity = rel?.affinity ?? reverseRel!.affinity;
+
+  const isLegacyBond = ['spouse', 'sworn', 'apprentice', 'mentor'].includes(roleType);
+  const isFamily = ['parent', 'child', 'sibling', 'spouse'].includes(roleType);
+  const isDeepBond = isFamily || isLegacyBond || affinity >= 60;
+  const sortBonus =
+    roleType === 'spouse'
+      ? 115
+      : roleType === 'sworn' || roleType === 'apprentice'
+        ? 108
+        : isFamily
+          ? 100
+          : roleType === 'mentor'
+            ? 90
+            : affinity >= 50
+              ? 60
+              : 25;
   return {
-    label: `${typeMap[r.type] ?? '相识'}（好感 ${r.affinity}）`,
+    label: `${RELATIONSHIP_TYPE_LABELS[roleType] ?? '相识'}（好感 ${affinity}）`,
     isDeepBond,
     sortBonus,
   };
@@ -72,6 +81,7 @@ export function buildTakeoverCandidates(
   save: WorldSave,
   deceasedId: string,
   pack: EraPack,
+  opts?: { isRetirement?: boolean },
 ): { save: WorldSave; candidates: TakeoverCandidate[] } {
   const deceased = save.characters[deceasedId];
   if (!deceased) return { save, candidates: [] };
@@ -83,7 +93,7 @@ export function buildTakeoverCandidates(
   const eligible: Array<{ cand: TakeoverCandidate; score: number }> = [];
 
   for (const ch of Object.values(nextSave.characters)) {
-    if (ch.id === deceasedId || ch.status !== 'alive' || ch.depth !== 'full') continue;
+    if (ch.id === deceasedId || ch.status !== 'alive' || ch.depth !== 'full' || ch.retired) continue;
     const age = nextSave.year - ch.birthYear;
     if (age < 14) continue;
 
@@ -98,25 +108,20 @@ export function buildTakeoverCandidates(
       continue;
     }
 
-    // Anti-exploit #2: Stronger or noticeably wealthier NPC must carry an explicit trouble
+    // Anti-exploit #2: Stronger or noticeably wealthier NPC must carry an explicit trouble (applied only if chosen)
     let troubleWarning = ch.trouble?.summary;
+    let assignedTrouble: Character['trouble'];
     if (!troubleWarning && (powerTier > deceasedPower || ch.money > deceased.money + 120)) {
-      const assignedTrouble = {
-        kind: 'debt' as const,
+      assignedTrouble = {
+        kind: 'debt',
         summary: '家业背后暗藏官司与旧债（180 钱），接手即须面对债主与对头。',
         amount: 180,
-      };
-      nextSave = {
-        ...nextSave,
-        characters: {
-          ...nextSave.characters,
-          [ch.id]: { ...ch, trouble: assignedTrouble },
-        },
       };
       troubleWarning = assignedTrouble.summary;
     }
 
-    const score = relInfo.sortBonus - d * 18 - Math.abs(powerTier - deceasedPower) * 4;
+    const powerPenalty = relInfo.isDeepBond ? 0 : Math.abs(powerTier - deceasedPower) * 4;
+    const score = relInfo.sortBonus - d * 18 - powerPenalty;
     eligible.push({
       cand: {
         characterId: ch.id,
@@ -129,6 +134,7 @@ export function buildTakeoverCandidates(
         isDiscoverer: false,
         powerTier,
         troubleWarning,
+        assignedTrouble,
       },
       score,
     });
@@ -174,7 +180,7 @@ export function buildTakeoverCandidates(
       occupation: discoverer.occupation,
       socialClass: discoverer.socialClass,
       distanceDays: 0,
-      relationLabel: '撞见尸首的过路人',
+      relationLabel: opts?.isRetirement ? '邻近热心路人' : '撞见尸首的过路人',
       isDiscoverer: true,
       powerTier: SOCIAL_CLASS_POWER[discoverer.socialClass],
     });
@@ -182,6 +188,316 @@ export function buildTakeoverCandidates(
   }
 
   return { save: nextSave, candidates: picked };
+}
+
+/**
+ * Pure deterministic death verdict (epithet + two-sentence eulogy) from a protagonist's life deeds.
+ */
+export function generateDeathVerdict(
+  pc: Character,
+  cause: string,
+  age: number,
+  wishCompleted: boolean,
+  locName: string,
+  questCount: number,
+): { epithet: string; eulogy: string } {
+  const shortLoc = locName.replace(/[城县镇村郡府]$/, '').slice(0, 2) || '此地';
+  let epithet = `${shortLoc}寒士`;
+  if (pc.reputation >= 45 && wishCompleted) {
+    epithet = `${shortLoc}大侠`;
+  } else if (pc.reputation >= 25) {
+    epithet = `${shortLoc}义士`;
+  } else if (pc.reputation <= -30) {
+    epithet = '绿林枭客';
+  } else if (pc.reputation <= -15) {
+    epithet = '乱世逐利客';
+  } else if (age >= 70) {
+    epithet = wishCompleted ? '期颐完人' : '桑榆老客';
+  } else if (wishCompleted && pc.money >= 300) {
+    epithet = `${shortLoc}陶朱`;
+  } else if (wishCompleted) {
+    epithet = '得偿夙愿人';
+  } else if (/战|斗|伤|刺|匪|兽/.test(cause)) {
+    epithet = '孤勇未竟人';
+  } else if (questCount >= 3) {
+    epithet = '四方奔走客';
+  } else {
+    epithet = '人间过客';
+  }
+
+  const line1 =
+    pc.reputation >= 25
+      ? `一生以${pc.occupation}行于世间，仗义疏财，${locName}内外多念其名。`
+      : pc.reputation <= -15
+        ? `半生混迹灰途、行事不拘常法，令人敬畏亦招来诸多是非。`
+        : `以${pc.occupation}安身立命，于尘世浮沉间历经 ${age} 载寒暑。`;
+
+  const line2 = wishCompleted
+    ? `生前已了「${pc.wish?.title ?? '平生所愿'}」，临终无憾而去，旧事留予后人评说。`
+    : pc.wish
+      ? `纵因「${cause}」骤然落幕、尚余「${pc.wish.title}」未竟，此身行迹犹存江湖。`
+      : `终因「${cause}」辞世于${locName}，一捧黄土外，余音仍在乡野流传。`;
+
+  return {
+    epithet,
+    eulogy: `${line1}${line2}`,
+  };
+}
+
+export const RETIREMENT_AGE = 55;
+export const RETIREMENT_EARLY_WISH_AGE = 45;
+
+export function canRetireCharacter(save: WorldSave): { eligible: boolean; reason?: string } {
+  if (save.phase !== 'adult') {
+    return { eligible: false, reason: '须在成年自由态下归隐传火。' };
+  }
+  if (save.pendingRoll !== null) {
+    return { eligible: false, reason: '请先确认当前待决掷骰。' };
+  }
+  const pc = save.characters[save.activeCharacterId];
+  if (!pc || pc.status !== 'alive') {
+    return { eligible: false, reason: '找不到健在的主角。' };
+  }
+  const age = Math.max(0, save.year - pc.birthYear);
+  if (age >= RETIREMENT_AGE) {
+    return { eligible: true, reason: `年届 ${age} 岁，可金盆洗手、归隐传火。` };
+  }
+  if (pc.wish?.completed && age >= RETIREMENT_EARLY_WISH_AGE) {
+    return { eligible: true, reason: `已成夙愿且年届 ${age} 岁，可功成归隐。` };
+  }
+  return {
+    eligible: false,
+    reason: pc.wish?.completed
+      ? `已了却心愿，满 ${RETIREMENT_EARLY_WISH_AGE} 岁即可归隐（尚差 ${RETIREMENT_EARLY_WISH_AGE - age} 年）。`
+      : `满 ${RETIREMENT_AGE} 岁（或达成心愿后满 ${RETIREMENT_EARLY_WISH_AGE} 岁）即可归隐。`,
+  };
+}
+
+export function generateRetirementVerdict(
+  pc: Character,
+  age: number,
+  wishCompleted: boolean,
+  locName: string,
+): { epithet: string; eulogy: string } {
+  const shortLoc = locName.replace(/[城县镇村郡府]$/, '').slice(0, 2) || '此地';
+  const epithet =
+    pc.reputation >= 40 && wishCompleted
+      ? `${shortLoc}归隐大侠`
+      : pc.reputation >= 20
+        ? `${shortLoc}耆宿`
+        : pc.reputation <= -20
+          ? '金盆洗手客'
+          : wishCompleted
+            ? '功成逸士'
+            : '归山老客';
+  const line1 = `于 ${age} 岁急流勇退，在${locName}金盆洗手，留一缕清风于市井江湖。`;
+  const line2 = wishCompleted
+    ? `生平已偿「${pc.wish?.title ?? '夙愿'}」，往后闭门课徒、静观世变，待后人上门话旧。`
+    : `虽尚留些许尘缘未尽，然知进退、存火种，本人仍居于${locName}安享暮年。`;
+  return { epithet, eulogy: `${line1}${line2}` };
+}
+
+/**
+ * Wildermyth-inspired living retirement ("金盆洗手 · 归隐传火"):
+ * Keeps the protagonist ALIVE as a retired legend residing at their estate/location so
+ * future generations can visit them, hear past deeds, and learn their best skill.
+ */
+export function retireCharacter(
+  save: WorldSave,
+  pack: EraPack,
+  opts?: { heirloomItemId?: string; partingWords?: string },
+): WorldSave {
+  const check = canRetireCharacter(save);
+  if (!check.eligible) {
+    throw new Error(check.reason ?? '当前条件尚不能归隐传火。');
+  }
+  const pcId = save.activeCharacterId;
+  const pc = save.characters[pcId];
+  let nextSave = save;
+  const loc = nextSave.map.locations.find((l) => l.id === pc.locationId) ?? nextSave.map.locations[0];
+  const age = Math.max(0, nextSave.year - pc.birthYear);
+  const partingWords =
+    (opts?.partingWords ?? '').trim().slice(0, 60) ||
+    '江湖路远，莫贪一时虚名；常回来看看，老夫还有几手旧艺可教。';
+
+  // Pick optional heirloom to seal into local estate cache (or leave as a relic trace if no estate exists)
+  const chosenHeirloom =
+    opts?.heirloomItemId ? pc.inventory.find((i) => i.id === opts.heirloomItemId) : undefined;
+  if (chosenHeirloom && chosenHeirloom.category === 'quest') {
+    throw new Error('委托任务物品不可作为传火遗泽封存。');
+  }
+  const remainingInventory = chosenHeirloom
+    ? pc.inventory.filter((i) => i.id !== chosenHeirloom.id)
+    : [...pc.inventory];
+
+  const baseOcc = pc.occupation.replace(/^归隐前辈（原(.*)）$/, '$1');
+  const retiredPc: Character = {
+    ...pc,
+    status: 'alive',
+    isPlayerControlled: false,
+    isKeyNpc: true,
+    retired: true,
+    retiredYear: nextSave.year,
+    retiredLocationId: pc.locationId,
+    retiredPartingWords: partingWords,
+    retiredHeirloomName: chosenHeirloom?.name,
+    inventory: remainingInventory,
+    occupation: `归隐前辈（原${baseOcc}）`,
+  };
+
+  nextSave = {
+    ...nextSave,
+    characters: {
+      ...nextSave.characters,
+      [pcId]: retiredPc,
+    },
+  };
+
+  // Convert any active quests into legacy hooks so they do not bleed into the next generation
+  const questConv = convertQuestsOnDeath(nextSave, pcId, pack);
+  nextSave = questConv.save;
+
+  // Seal heirloom + parting words into an intact local estate cache if one exists, otherwise spawn a relic trace
+  const localEstateIdx = (nextSave.estates ?? []).findIndex(
+    (e) => e.locationId === pc.locationId && e.status === 'intact' && !e.cache,
+  );
+  if (chosenHeirloom && localEstateIdx !== -1) {
+    const nextEstates = [...(nextSave.estates ?? [])];
+    nextEstates[localEstateIdx] = {
+      ...nextEstates[localEstateIdx],
+      cache: {
+        items: [{ ...chosenHeirloom, originCharacterId: chosenHeirloom.originCharacterId ?? pcId }],
+        message: partingWords,
+        sealedByName: pc.name,
+        sealedByCharacterId: pcId,
+        sealedYear: nextSave.year,
+      },
+    };
+    nextSave = { ...nextSave, estates: nextEstates };
+  } else if (chosenHeirloom) {
+    const [tx, r1] = nextInt(nextSave.rngState, 60, 320);
+    const [ty, r2] = nextInt(r1, 90, 195);
+    nextSave = { ...nextSave, rngState: r2 };
+    const tAlloc = allocateId(nextSave, 'trace');
+    nextSave = tAlloc.save;
+    nextSave = {
+      ...nextSave,
+      traces: [
+        ...nextSave.traces,
+        {
+          id: tAlloc.id,
+          kind: 'relic',
+          locationId: pc.locationId,
+          x: tx,
+          y: ty,
+          ownerCharacterId: pcId,
+          ownerName: `${pc.name}·遗泽`,
+          createdYear: nextSave.year,
+          items: [{ ...chosenHeirloom, originCharacterId: chosenHeirloom.originCharacterId ?? pcId }],
+          inspected: false,
+          looted: false,
+          description: `${nextSave.year}年，【${pc.name}】归隐传火时留下的「${chosenHeirloom.name}」，附言：“${partingWords}”`,
+        },
+      ],
+    };
+  }
+
+  // Generate Biography + LegendEntry
+  const highlights = nextSave.eventLog
+    .filter((e) => e.actorId === pcId)
+    .slice(-8)
+    .map((e) => `${e.year}年：${e.summary}`);
+  const verdict = generateRetirementVerdict(pc, age, Boolean(pc.wish?.completed), loc.name);
+
+  const bioAlloc = allocateId(nextSave, 'bio');
+  nextSave = bioAlloc.save;
+  const biography: Biography = {
+    id: bioAlloc.id,
+    generation: pc.generation ?? nextSave.generation,
+    characterId: pcId,
+    name: pc.name,
+    birthYear: pc.birthYear,
+    deathYear: nextSave.year,
+    deathCause: '功成归隐',
+    deathLocationName: loc.name,
+    backgroundTitle: pc.backgroundCard?.title ?? `${SOCIAL_CLASS_LABELS[pc.socialClass]}出身`,
+    wishTitle: pc.wish?.title,
+    wishCompleted: Boolean(pc.wish?.completed),
+    epithet: verdict.epithet,
+    eulogy: verdict.eulogy,
+    retired: true,
+    summary: `第 ${pc.generation ?? nextSave.generation} 世【${pc.name}】，${pc.birthYear}年生，于 ${nextSave.year} 年（${age} 岁）在${loc.name}金盆洗手归隐传火。临别留语：“${partingWords}”${chosenHeirloom ? `，并托付传家物「${chosenHeirloom.name}」。` : '。'}`,
+    highlights,
+  };
+
+  const legAlloc = allocateId(nextSave, 'leg');
+  nextSave = legAlloc.save;
+  const legend: LegendEntry = {
+    id: legAlloc.id,
+    year: nextSave.year,
+    locationId: pc.locationId,
+    subjectCharacterId: pcId,
+    title: `${pc.name}归隐传火`,
+    originalText: `${nextSave.year}年，${pc.name}（${age}岁）在${loc.name}金盆洗手归隐，后世犹闻其居于当地安度晚年。`,
+    tags: ['retirement', 'biography'],
+  };
+
+  const fAlloc = allocateId(nextSave, 'fact');
+  nextSave = fAlloc.save;
+  const fact: WorldFact = {
+    id: fAlloc.id,
+    year: nextSave.year,
+    season: nextSave.season,
+    locationId: pc.locationId,
+    involvedNpcIds: [pcId],
+    tags: ['retirement', 'legacy'],
+    summary: `${pc.name}于${loc.name}金盆洗手归隐传火（${age}岁），仍健在当地。`,
+    weight: 3,
+  };
+
+  nextSave = {
+    ...nextSave,
+    biographies: [...nextSave.biographies, biography],
+    legends: [...nextSave.legends, legend],
+    facts: [...nextSave.facts, fact],
+  };
+
+  const built = buildTakeoverCandidates(nextSave, pcId, pack, { isRetirement: true });
+  nextSave = {
+    ...built.save,
+    phase: 'death_settlement',
+    pendingRoll: null,
+    lastResolvedRoll: undefined,
+    combatState: undefined,
+    passingYearsState: undefined,
+    passingYearsPrompt: undefined,
+    pendingWishChoices: undefined,
+    activeTroubleCrisis: undefined,
+    aftermathState: undefined,
+    pinnedQuestOffer: undefined,
+    knownSecretNpcIds: undefined,
+    companionNpcId: undefined,
+    clocks: [],
+    deathSettlementState: {
+      deceasedId: pcId,
+      cause: '功成归隐',
+      locationId: pc.locationId,
+      year: nextSave.year,
+      biographyId: biography.id,
+      leftItems: chosenHeirloom ? [chosenHeirloom] : [],
+      candidates: built.candidates,
+      isRetirement: true,
+    },
+  };
+
+  nextSave = appendEventLog(nextSave, {
+    type: 'character_retired',
+    actorId: pcId,
+    locationId: pc.locationId,
+    summary: `第 ${biography.generation} 世【${pc.name}】于${loc.name}归隐传火（${age}岁）`,
+    payload: { age, biographyId: biography.id, heirloom: chosenHeirloom?.name },
+  });
+  return appendNarrative(nextSave, 'event', `【归隐传火】${biography.summary}`);
 }
 
 export function settleDeath(
@@ -223,16 +539,18 @@ export function settleDeath(
   const questConv = convertQuestsOnDeath(nextSave, pcId, pack);
   nextSave = questConv.save;
 
-  // Check if close kin or close friend is at same location to auto-erect a grave
+  // Check if close kin or close friend (age >= 14) is at same location to auto-erect a grave
   const localKin = Object.values(nextSave.characters).find(
     (c) =>
       c.id !== pcId &&
       c.status === 'alive' &&
       c.locationId === pc.locationId &&
+      nextSave.year - c.birthYear >= 14 &&
       c.relationships.some(
         (r) =>
           r.targetId === pcId &&
-          (['parent', 'child', 'sibling', 'spouse'].includes(r.type) || r.affinity >= 55),
+          (['parent', 'child', 'sibling', 'spouse', 'sworn', 'mentor', 'apprentice'].includes(r.type) ||
+            r.affinity >= 55),
       ),
   );
 
@@ -287,6 +605,18 @@ export function settleDeath(
     .slice(-8)
     .map((e) => `${e.year}年：${e.summary}`);
 
+  const questCount = nextSave.eventLog.filter(
+    (e) => e.actorId === pcId && e.type === 'quest_completed',
+  ).length;
+  const verdict = generateDeathVerdict(
+    pc,
+    cause,
+    age,
+    Boolean(pc.wish?.completed),
+    loc.name,
+    questCount,
+  );
+
   const bioAlloc = allocateId(nextSave, 'bio');
   nextSave = bioAlloc.save;
   const biography: Biography = {
@@ -301,6 +631,8 @@ export function settleDeath(
     backgroundTitle: pc.backgroundCard?.title ?? `${SOCIAL_CLASS_LABELS[pc.socialClass]}出身`,
     wishTitle: pc.wish?.title,
     wishCompleted: Boolean(pc.wish?.completed),
+    epithet: verdict.epithet,
+    eulogy: verdict.eulogy,
     summary: `第 ${pc.generation ?? nextSave.generation} 世【${pc.name}】，${pc.birthYear}—${nextSave.year}年，享年 ${age} 岁，以${pc.occupation}立身，最终因「${cause}」殁于${loc.name}。${pc.wish?.completed ? `生前已了却心愿「${pc.wish.title}」。` : pc.wish ? `临终仍挂念「${pc.wish.title}」。` : ''}`,
     highlights,
   };
@@ -332,9 +664,17 @@ export function settleDeath(
     ...nextSave,
     phase: 'death_settlement',
     pendingRoll: null,
+    lastResolvedRoll: undefined,
     combatState: undefined,
     passingYearsState: undefined,
+    passingYearsPrompt: undefined,
+    pendingWishChoices: undefined,
+    activeTroubleCrisis: undefined,
     aftermathState: undefined,
+    pinnedQuestOffer: undefined,
+    knownSecretNpcIds: undefined,
+    companionNpcId: undefined,
+    clocks: [],
     deathSettlementState: {
       deceasedId: pcId,
       cause,
@@ -375,45 +715,69 @@ export function chooseTakeover(
 
   const nextGen = save.generation + 1;
   const carriedFate = Math.min(BASELINE.takeoverFateCap, Math.max(1, deceased.fatePoints));
-  const trace = save.traces.find((t) => t.ownerCharacterId === ds.deceasedId);
+  const trace = [...save.traces]
+    .reverse()
+    .find(
+      (t) =>
+        t.ownerCharacterId === ds.deceasedId &&
+        (t.kind === 'corpse' || t.kind === 'grave'),
+    );
   const legacyHook = save.legacyHooks.find(
     (h) => h.deceasedId === ds.deceasedId && !h.accepted && !h.dismissed,
   );
 
+  const effectiveTrouble = cand.trouble ?? candMeta.assignedTrouble;
   const successor: Character = {
     ...cand,
+    retired: undefined,
+    retiredYear: undefined,
+    retiredLocationId: undefined,
+    retiredPartingWords: undefined,
+    retiredHeirloomName: undefined,
     locationId: ds.locationId,
     isPlayerControlled: true,
     generation: nextGen,
     fatePoints: Math.min(BASELINE.maxFatePoints, carriedFate),
+    trouble: effectiveTrouble,
     backgroundCard: {
       title: `接替者 · ${SOCIAL_CLASS_LABELS[cand.socialClass]}${cand.occupation}`,
-      originSummary: `原为${cand.occupation}（与前人${deceased.name}关系：${candMeta.relationLabel}），于${save.year}年目睹其身故。`,
-      childhoodHighlights: cand.trouble ? [`自带隐患：${cand.trouble.summary}`] : ['平素安分谋生'],
+      originSummary: ds.isRetirement
+        ? `原为${cand.occupation}（与前人${deceased.name}关系：${candMeta.relationLabel}），于${save.year}年接过归隐前辈衣钵。`
+        : `原为${cand.occupation}（与前人${deceased.name}关系：${candMeta.relationLabel}），于${save.year}年目睹其身故。`,
+      childhoodHighlights: effectiveTrouble ? [`自带隐患：${effectiveTrouble.summary}`] : ['平素安分谋生'],
       closeNpcIds: cand.relationships.map((r) => r.targetId).slice(0, 3),
-      starterNote: cand.trouble ? `背负麻烦：${cand.trouble.summary}` : '身家清白，自此续写江湖行迹。',
+      starterNote: effectiveTrouble ? `背负麻烦：${effectiveTrouble.summary}` : '身家清白，自此续写江湖行迹。',
     },
   };
 
+  const nextPhase = ds.isRetirement ? 'adult' : 'aftermath';
   let nextSave: WorldSave = {
     ...save,
     generation: nextGen,
     activeCharacterId: successor.id,
-    phase: 'aftermath',
+    phase: nextPhase,
     pendingRoll: null,
+    lastResolvedRoll: undefined,
+    passingYearsPrompt: undefined,
+    pendingWishChoices: undefined,
+    activeTroubleCrisis: undefined,
+    knownSecretNpcIds: undefined,
     deathSettlementState: undefined,
+    clocks: [],
     characters: {
       ...save.characters,
       [successor.id]: successor,
     },
-    aftermathState: {
-      deceasedId: deceased.id,
-      deceasedName: deceased.name,
-      traceId: trace?.id ?? '',
-      locationId: ds.locationId,
-      legacyHook,
-      resolved: false,
-    },
+    aftermathState: ds.isRetirement
+      ? undefined
+      : {
+          deceasedId: deceased.id,
+          deceasedName: deceased.name,
+          traceId: trace?.id ?? '',
+          locationId: ds.locationId,
+          legacyHook,
+          resolved: false,
+        },
   };
 
   const troubleLine = successor.trouble ? `（切记此身原有麻烦：${successor.trouble.summary}）` : '';
@@ -426,7 +790,9 @@ export function chooseTakeover(
   nextSave = appendNarrative(
     nextSave,
     'narration',
-    `【第 ${nextGen} 世 · 接替】镜头转向「${successor.name}」（${successor.occupation}）。你站在${deceased.name}身故之处，须先决断如何料理后事。${troubleLine}`,
+    ds.isRetirement
+      ? `【第 ${nextGen} 世 · 传火接棒】镜头转向「${successor.name}」（${successor.occupation}）。前辈${deceased.name}已在本地归隐安居，往后仍可前往拜访请教旧艺。${troubleLine}`
+      : `【第 ${nextGen} 世 · 接替】镜头转向「${successor.name}」（${successor.occupation}）。你站在${deceased.name}身故之处，须先决断如何料理后事。${troubleLine}`,
   );
 
   return nextSave;
@@ -443,19 +809,24 @@ export function performAftermathAction(
   const af = save.aftermathState;
   let nextSave = save;
 
-  if (verb === 'bury' && af.traceId) {
+  if (verb === 'bury') {
+    if (!af.traceId) return appendNarrative(nextSave, 'system', '此处未见可安葬的遗骸。');
     nextSave = interactWithTrace(nextSave, af.traceId, 'bury');
     nextSave = { ...nextSave, aftermathState: { ...af, resolved: true } };
     return nextSave;
   }
 
-  if (verb === 'loot' && af.traceId) {
+  if (verb === 'loot') {
+    if (!af.traceId) return appendNarrative(nextSave, 'system', '此处未见可检视的遗物。');
     nextSave = interactWithTrace(nextSave, af.traceId, 'loot');
     nextSave = { ...nextSave, aftermathState: { ...af, resolved: true } };
     return nextSave;
   }
 
   if (verb === 'report') {
+    if (af.reported) {
+      return appendNarrative(nextSave, 'system', '此事已报知官府与乡邻，无需重复奔走。');
+    }
     const pc = nextSave.characters[nextSave.activeCharacterId];
     const fAlloc = allocateId(nextSave, 'fact');
     nextSave = fAlloc.save;
@@ -478,13 +849,14 @@ export function performAftermathAction(
           weight: 1,
         },
       ],
-      aftermathState: { ...af, resolved: true },
+      aftermathState: { ...af, resolved: true, reported: true },
     };
     nextSave = appendNarrative(nextSave, 'narration', `你赶去报知了官府与乡邻，录了口供（名声 +3）。`);
     return nextSave;
   }
 
-  if (verb === 'accept_legacy' && af.legacyHook) {
+  if (verb === 'accept_legacy') {
+    if (!af.legacyHook) return appendNarrative(nextSave, 'system', '当前没有可承接的遗愿。');
     nextSave = acceptLegacyHookAsQuest(nextSave, af.legacyHook.id, pack);
     nextSave = {
       ...nextSave,
@@ -493,12 +865,15 @@ export function performAftermathAction(
     return nextSave;
   }
 
-  // verb === 'leave' -> enter adult free play
-  return {
-    ...nextSave,
-    phase: 'adult',
-    aftermathState: undefined,
-  };
+  if (verb === 'leave') {
+    return {
+      ...nextSave,
+      phase: 'adult',
+      aftermathState: undefined,
+    };
+  }
+
+  return nextSave;
 }
 
 export function chooseReincarnate(save: WorldSave, pack: EraPack): WorldSave {
@@ -527,7 +902,9 @@ export function chooseReincarnate(save: WorldSave, pack: EraPack): WorldSave {
   nextSave = appendNarrative(
     nextSave,
     'system',
-    `转眼又过 ${jumpYears} 载（时至 ${nextSave.year} 年），旧人坟头草已青，新的命途在同一片天地间再度萌芽。`,
+    ds.isRetirement
+      ? `转眼又过 ${jumpYears} 载（时至 ${nextSave.year} 年），前辈已归隐多年，新的命途在同一片天地间再度萌芽。`
+      : `转眼又过 ${jumpYears} 载（时至 ${nextSave.year} 年），旧人坟头草已青，新的命途在同一片天地间再度萌芽。`,
   );
 
   return spawnNewborn(nextSave, pack, {
@@ -548,5 +925,5 @@ export function getDriftedLegendText(
   }
   const idx = hashSeed(legend.id) % pack.styleGuide.legendDriftTemplates.length;
   const tpl = pack.styleGuide.legendDriftTemplates[idx];
-  return tpl.replace('{text}', legend.originalText);
+  return tpl.replace('{text}', () => legend.originalText);
 }

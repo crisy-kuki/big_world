@@ -8,7 +8,9 @@ const save = computed(() => store.worldSave.value!);
 const ds = computed(() => save.value.deathSettlementState!);
 const biography = computed(() => save.value.biographies.find((b) => b.id === ds.value.biographyId));
 const showOriginalBio = ref(false);
-const polishingBio = ref(false);
+const polishingBio = computed(() =>
+  Boolean(biography.value && store.polishingBioIds.value[biography.value.id]),
+);
 
 const displayedBioText = computed(() => {
   const bio = biography.value;
@@ -20,13 +22,8 @@ const displayedBioText = computed(() => {
 
 async function handlePolishBio() {
   if (!biography.value || polishingBio.value) return;
-  polishingBio.value = true;
   showOriginalBio.value = false;
-  try {
-    await store.polishBiographyById(biography.value.id);
-  } finally {
-    polishingBio.value = false;
-  }
+  await store.polishBiographyById(biography.value.id);
 }
 
 const selectedCandidateId = ref<string>(ds.value.candidates[0]?.characterId ?? '');
@@ -43,9 +40,29 @@ async function handleReincarnate() {
 
 <template>
   <div class="death-page">
+    <div v-if="store.errorMessage.value" class="error-banner" style="margin-bottom: 0;">
+      {{ store.errorMessage.value }}
+    </div>
+    <div v-else-if="store.aiNotice.value" class="sub-box" style="margin-top: 0; border-color: var(--gold); background: var(--bg-highlight); color: var(--btn-gold-text); display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+      <span>AI 提示：{{ store.aiNotice.value }}</span>
+      <button style="padding: 0.12rem 0.5rem; font-size: 0.78rem;" @click="store.clearAiNotice()">知道了</button>
+    </div>
     <section class="card">
-      <span class="badge crit_failure">第 {{ save.generation }} 世 · 落幕</span>
-      <h1 class="serif" style="margin: 0.4rem 0;">{{ biography?.name }} 逝于 {{ ds.year }} 年</h1>
+      <span v-if="ds.isRetirement" class="badge crit_success">第 {{ save.generation }} 世 · 功成归隐</span>
+      <span v-else class="badge crit_failure">第 {{ save.generation }} 世 · 落幕</span>
+      <span v-if="biography?.epithet" class="badge gold" style="margin-left: 0.4rem;">
+        {{ ds.isRetirement ? '归隐评语' : '盖棺评语' }} · {{ biography.epithet }}
+      </span>
+      <h1 class="serif" style="margin: 0.4rem 0;">
+        {{ biography?.name }} {{ ds.isRetirement ? `于 ${ds.year} 年归隐传火` : `逝于 ${ds.year} 年` }}
+      </h1>
+      <p
+        v-if="biography?.eulogy"
+        class="serif"
+        style="margin: 0.25rem 0 0.6rem; padding: 0.45rem 0.7rem; border-left: 3px solid var(--gold); background: var(--bg-warm-banner); font-style: italic;"
+      >
+        「{{ biography.eulogy }}」
+      </p>
       <p style="font-size: 1.02rem; white-space: pre-line;">
         {{ displayedBioText }}<span v-if="polishingBio">▍</span>
       </p>
@@ -62,7 +79,7 @@ async function handleReincarnate() {
       </div>
 
       <div v-if="ds.leftItems.length > 0" class="sub-box">
-        <strong>留在原地的遗物：</strong>
+        <strong>{{ ds.isRetirement ? '留作传火遗泽的旧物：' : '留在原地的遗物：' }}</strong>
         <span>{{ ds.leftItems.map((i) => i.name).join('、') }}</span>
       </div>
 
@@ -76,9 +93,21 @@ async function handleReincarnate() {
 
     <section class="card">
       <h2 class="serif" style="margin-top: 0;">择一路续写此世</h2>
-      <p class="muted">世界不会因一人之死归零。你的坟冢、遗物、未竟之托与传说都将留在这片土地上。</p>
+      <p class="muted">
+        {{
+          ds.isRetirement
+            ? '前辈并未辞世，而是归隐本地安享晚年；后世重返此地时，仍可登门拜访这位传奇老人并请教旧艺。'
+            : '世界不会因一人之死归零。你的坟冢、遗物、未竟之托与传说都将留在这片土地上。'
+        }}
+      </p>
 
-      <h3 class="serif">方式一：接替附近人物（最多继承 1 点命运点，直面死者后事）</h3>
+      <h3 class="serif">
+        {{
+          ds.isRetirement
+            ? '方式一：接替身边后辈 / 乡邻（最多继承 1 点命运点，直承衣钵）'
+            : '方式一：接替附近人物（最多继承 1 点命运点，直面死者后事）'
+        }}
+      </h3>
       <div class="cand-grid">
         <button
           v-for="cand in ds.candidates"
@@ -93,7 +122,7 @@ async function handleReincarnate() {
             <span class="badge">{{ SOCIAL_CLASS_LABELS[cand.socialClass] }}·{{ cand.occupation }}</span>
           </div>
           <div class="muted">
-            关系：{{ cand.relationLabel }} · 距事发地 {{ cand.distanceDays }} 日路程
+            关系：{{ cand.relationLabel }} · {{ ds.isRetirement ? '距归隐地' : '距事发地' }} {{ cand.distanceDays }} 日路程
           </div>
           <div v-if="cand.troubleWarning" class="trouble-warn">
             ⚠ 换身即背麻烦：{{ cand.troubleWarning }}
@@ -102,10 +131,10 @@ async function handleReincarnate() {
       </div>
 
       <div class="death-actions">
-        <button class="primary" :disabled="!selectedCandidateId" @click="handleTakeover">
+        <button class="primary" :disabled="!selectedCandidateId || store.dispatching.value" @click="handleTakeover">
           接替所选人物
         </button>
-        <button class="jade" @click="handleReincarnate">
+        <button class="jade" :disabled="store.dispatching.value" @click="handleReincarnate">
           方式二：在此世投胎（推后数年，最多继承 2 点命运点）
         </button>
         <button @click="store.exitToTitle()">
@@ -157,7 +186,7 @@ async function handleReincarnate() {
 .trouble-warn {
   font-size: 0.82rem;
   color: var(--crimson);
-  background: #fbe8e6;
+  background: var(--badge-crit-fail-bg);
   padding: 0.3rem 0.45rem;
   border-radius: 4px;
 }

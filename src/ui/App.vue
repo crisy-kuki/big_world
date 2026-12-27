@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import DeathOverlayView from '@/ui/components/DeathOverlayView.vue';
-import InfancyView from '@/ui/components/InfancyView.vue';
-import MainGameView from '@/ui/components/MainGameView.vue';
+import { defineAsyncComponent, onMounted } from 'vue';
 import WorldSetupView from '@/ui/components/WorldSetupView.vue';
+import { initUiPrefsOnStartup } from '@/ui/prefs/uiPrefs';
 import { useGameStore } from '@/ui/store/useGameStore';
 
+initUiPrefsOnStartup();
+
+const DeathOverlayView = defineAsyncComponent(() => import('@/ui/components/DeathOverlayView.vue'));
+const InfancyView = defineAsyncComponent(() => import('@/ui/components/InfancyView.vue'));
+const MainGameView = defineAsyncComponent(() => import('@/ui/components/MainGameView.vue'));
+
 const store = useGameStore();
+
+onMounted(() => {
+  void store.applyLauncherLocalAi();
+});
 </script>
 
 <template>

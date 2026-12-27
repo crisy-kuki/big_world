@@ -45,6 +45,12 @@ export class SaveRepository {
             db.createObjectStore('slots', { keyPath: 'slotId' });
           }
         },
+        terminated: () => {
+          this.dbPromise = null;
+        },
+      }).catch((err) => {
+        this.dbPromise = null;
+        throw err;
       });
     }
     return this.dbPromise;
@@ -89,6 +95,18 @@ export class SaveRepository {
   async deleteSlot(slotId: string): Promise<void> {
     const db = await this.getDb();
     await db.delete('slots', slotId);
+  }
+
+  async copySlot(sourceSlotId: string, targetSlotId: string): Promise<SaveSlotMeta> {
+    const loaded = await this.loadSlot(sourceSlotId);
+    if (!loaded) {
+      throw new Error(`源槽位 ${sourceSlotId} 为空，无法另存分支。`);
+    }
+    const forkedSave: WorldSave = {
+      ...loaded,
+      id: `${loaded.id}_fork_${Date.now().toString(36)}`,
+    };
+    return this.saveSlot(targetSlotId, forkedSave);
   }
 
   exportSaveJson(save: WorldSave): string {
